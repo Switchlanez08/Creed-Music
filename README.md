@@ -2,10 +2,11 @@
 
 <div align="center">
 
-[![Release](https://shields.io)](https://github.com)
-[![Issues](https://shields.io)](https://github.com)
+[![Latest Release](https://img.shields.io/github/v/release/Switchlanez08/Creed-Music?color=blue)](https://github.com/Switchlanez08/Creed-Music/releases)
+[![Issues](https://img.shields.io/github/issues/Switchlanez08/Creed-Music)](https://github.com/Switchlanez08/Creed-Music/issues)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
-[Download](#installation) • [Previews](#Previews) • [Server Plugin](#works-with) • [Jellyfin Tags](#jellyfin-metadata-tags) • [Icon Packs](#custom-icon-packs) • [All Features](#all-features) • [Support](#support-the-project)
+[Download](#installation) • [Previews](#previews) • [Server Plugin](#works-with) • [Jellyfin Tags](#jellyfin-metadata-tags) • [Icon Packs](#custom-icon-packs) • [All Features](#all-features) • [Support](#support-the-project)
 
 </div>
 
@@ -13,7 +14,7 @@
 
 **Creed Music** is an open-source, native Android music and music-video client for **Jellyfin**. Built from the ground up with Jetpack Compose and Material 3, it brings modern streaming visuals to your self-hosted library—featuring **H.264 MP4 animated album covers**, **word-by-word TTML karaoke lyrics**, **integrated music video playback**, and **installable APK icon packs**.
 
-Core library browsing, standard LRC lyrics, music videos, and offline downloads work out of the box with Jellyfin, while animated MP4 covers, TTML lyrics, Essential album tagging, and real-world popularity rankings are powered by the companion open-source **[Creed Music Server Plugin](https://github.com)**.
+Core library browsing, standard LRC lyrics, music videos, and offline downloads work out of the box with Jellyfin, while animated MP4 covers, TTML lyrics, Essential album tagging, and real-world popularity rankings are powered by the companion open-source **[Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)**.
 
 > [!IMPORTANT]
 > **Built and tested on Jellyfin 12.4 and Android 13+.** Requires a running Jellyfin server.
@@ -24,7 +25,7 @@ Core library browsing, standard LRC lyrics, music videos, and offline downloads 
 
 ### Animated H.264 MP4 Album Covers 🔌
 
-Bring your Now Playing screen, artist headers, and album pages to life with **looping H.264 MP4 motion artwork** served directly from your Jellyfin server via the [Creed Music Server Plugin](https://github.com). Paired with an **Artwork Color Engine**, the player dynamically extracts color palettes to create smooth, adaptive background gradients.
+Bring your Now Playing screen, artist headers, and album pages to life with **looping H.264 MP4 motion artwork** served directly from your Jellyfin server via the [Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin). Paired with an **Artwork Color Engine**, the player dynamically extracts color palettes to create smooth, adaptive background gradients.
 
 > [!TIP]
 > **Seamless Transitions:** Provide **both** a static cover and an H.264 MP4 cover for your artists and albums. For the smoothest visual transition when playback loads, make sure the **static cover is identical to the first frame of the MP4 file**.
@@ -39,7 +40,7 @@ Bring your Now Playing screen, artist headers, and album pages to life with **lo
 
 ### Word-by-Word TTML Karaoke Lyrics 🔌
 
-Follow every syllable in real time with **TTML timed-text lyrics** powered by the [Creed Music Server Plugin](https://github.com), complete with smooth scrolling, vocal alignment, and instant tap-to-seek. Standard **LRC** and plain lyrics are also supported out of the box without the plugin.
+Follow every syllable in real time with **TTML timed-text lyrics** powered by the [Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin), complete with smooth scrolling, vocal alignment, and instant tap-to-seek. Standard **LRC** and plain lyrics are also supported out of the box without the plugin.
 
 <p align="center">
   <img src="screenshots/lyrics.webp" width="48%" alt="Word-by-word TTML synced lyrics">
@@ -64,8 +65,8 @@ Watch your Jellyfin **Music Videos** directly inside the Now Playing screen with
 ## Works With
 
 * **[Jellyfin Server](https://jellyfin.org) (12.4+):** Required for core library browsing, audio streaming, music videos, playlists, LRC lyrics, and offline downloads.
-* **[Creed Music Server Plugin](https://github.com)** *(Open Source)*: Companion Jellyfin server plugin required for **H.264 MP4 animated album covers**, **word-by-word TTML lyrics**, **album & artist descriptions and bios** (including artist *From* origin and *Born* dates fetched from Apple Music with fallback to MusicBrainz), automatic **Essential album tagging**, **explicit content rating detection** (scanning iTunes advisory tags to set track ratings to `explicit` and album ratings to `R`), and **Last.fm popularity rankings**.
-* **[Music Tags Plugin](https://github.com)** *(Recommended Jellyfin Plugin)*: Extracts embedded `COPYRIGHT` and `GENRE` tags directly from your audio files for cleaner album copyright info and genre sorting compared to Jellyfin's default genre handling.
+* **[Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)** *(Open Source)*: Companion Jellyfin server plugin required for **H.264 MP4 animated album covers**, **word-by-word TTML lyrics**, **album & artist descriptions and bios** (including artist *From* origin and *Born* dates fetched from Apple Music with fallback to MusicBrainz), automatic **Essential album tagging**, **explicit content rating detection** (scanning iTunes advisory tags to set track ratings to `explicit` and album ratings to `R`), and **Last.fm popularity rankings**.
+* **[Music Tags Plugin](https://github.com/jellyfin/jellyfin-plugin-musictags)** *(Recommended Jellyfin Plugin)*: Extracts embedded `COPYRIGHT` and `GENRE` tags directly from your audio files for cleaner album copyright info and genre sorting compared to Jellyfin's default genre handling.
 * **[Last.fm API](https://last.fm)** *(Optional, via Server Plugin)*: Powers real-world listener rankings for **Top Songs** on Artist pages, **Popular New Songs** on the New tab, and **popular track indicator dots** on Album pages.
 
 > [!NOTE]
@@ -96,7 +97,8 @@ Certain curated Home, Genre, Artist, and Radio sections rely on specific Jellyfi
 Creed Music supports modular **icon pack APKs** so you can customize the app's UI icons without modifying the core app:
 
 * **Easy Installation:** Install any compatible icon pack APK on your device and select it inside **Settings > Theme & Appearance** (detected automatically via `CustomIconPackManager`).
-* **Build Your Own:** Want to create and share your own icon pack? Use the official **[Creed Music Icon Pack Template](https://github.com)** to package your custom vector icons into an installable APK in minutes.
+* **Build Your Own:** Want to create and share your own icon pack? Use the official **[Creed Music Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Pack-Template)** to package your custom vector icons into an installable APK in minutes.
+
 ---
 
 ## All Features
@@ -168,21 +170,21 @@ Tap a section to expand it. *(Features marked with **🔌 Plugin** require the o
 ## Installation
 
 <p align="center">
-  <a href="https://github.com"><img src="https://shields.io" alt="Get it on GitHub"></a>&nbsp;<a href="https://imranr.dev"><img src="https://shields.io" alt="Get it on Obtainium"></a>
+  <a href="https://github.com/Switchlanez08/Creed-Music/releases"><img src="https://img.shields.io/badge/Get%20it%20on-GitHub-181717?style=for-the-badge&logo=github&logoColor=white" alt="Get it on GitHub"></a>&nbsp;<a href="https://apps.obtainium.imranr.dev"><img src="https://img.shields.io/badge/Add%20to-Obtainium-008080?style=for-the-badge&logo=android&logoColor=white" alt="Get it on Obtainium"></a>
 </p>
 
-1. Download the latest `.apk` from the **[Releases](https://github.com)** page (or add this repository to **Obtainium** for automatic updates).
-2. *(Recommended)* Install the open-source **[Creed Music Server Plugin](https://github.com)** (to unlock **H.264 MP4 animated covers**, **TTML word-by-word lyrics**, automatic **Essential album tagging**, and **Last.fm popularity rankings**) along with the **Music Tags** Jellyfin plugin for accurate `COPYRIGHT` and `GENRE` tag extraction.
+1. Download the latest `.apk` from the **[Releases](https://github.com/Switchlanez08/Creed-Music/releases)** page (or add this repository to **Obtainium** for automatic updates).
+2. *(Recommended)* Install the open-source **[Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)** (to unlock **H.264 MP4 animated covers**, **TTML word-by-word lyrics**, automatic **Essential album tagging**, and **Last.fm popularity rankings**) along with the **[Music Tags Plugin](https://github.com/jellyfin/jellyfin-plugin-musictags)** for accurate `COPYRIGHT` and `GENRE` tag extraction.
 3. *(Optional)* Tag your playlists (`tpfy`, `SARS`, `MOOD`) and radio streams (`Radio`) in Jellyfin to populate the curated Home sections and Radio tab (untagged playlists will appear in **Recommended Playlists**).
-4. *(Optional)* Install a standalone **Icon Pack APK** or build your own using the **[Icon Pack Template](https://github.com)**.
+4. *(Optional)* Install a standalone **Icon Pack APK** or build your own using the **[Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Pack-Template)**.
 5. Open the downloaded `.apk` on your Android device and allow installation from your browser/file manager if prompted.
 6. Launch **Creed Music**, select your auto-discovered Jellyfin server (or enter your server URL), and sign in.
 
 ### Build from Source
 
 ```bash
-git clone https://github.com
-cd YOUR_REPO_NAME
+git clone https://github.com/Switchlanez08/Creed-Music.git
+cd Creed-Music
 ./gradlew assembleRelease
 ```
 
@@ -203,11 +205,10 @@ cd YOUR_REPO_NAME
 
 <div align="center">
 
-![Android 13+](https://shields.io)
-![Kotlin](https://shields.io)
-![Jetpack Compose](https://shields.io)
-![Material 3](https://shields.io)
-![Jellyfin 12.4+](https://shields.io)
+![Android 13+](https://img.shields.io/badge/Android-13%2B-3DDC84?style=flat&logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-1.9%2B-7F52FF?style=flat&logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat&logo=jetpackcompose&logoColor=white)
+![Jellyfin 12.4+](https://img.shields.io/badge/Jellyfin-12.4%2B-00A4DC?style=flat&logo=jellyfin&logoColor=white)
 
 </div>
 
@@ -223,7 +224,7 @@ cd YOUR_REPO_NAME
 
 The source code is publicly available for transparency and personal builds, but **this repository is solo-maintained and does not accept external Pull Requests**.
 
-If you spot a bug or have a feature idea, feel free to open an **[Issue](https://github.com)**—I review feedback and ship updates on my own schedule.
+If you spot a bug or have a feature idea, feel free to open an **[Issue](https://github.com/Switchlanez08/Creed-Music/issues)**—I review feedback and ship updates on My own schedule.
 
 ---
 
@@ -243,7 +244,7 @@ Creed Music is an independent passion project built and maintained in my free ti
 
 ### Community Support
 
-* **Star the repositories:** Give the Android client, the [Creed Music Server Plugin](https://github.com), and the [Icon Pack Template](https://github.com) a ⭐ on GitHub to help other Jellyfin users discover them.
+* **Star the repositories:** Give the Android client, the [Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin), and the [Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Pack-Template) a ⭐ on GitHub to help other Jellyfin users discover them.
 * **Share feedback:** Bug reports and feature suggestions are welcome via GitHub Issues.
 
 **Made with ❤️ for the Jellyfin community**
