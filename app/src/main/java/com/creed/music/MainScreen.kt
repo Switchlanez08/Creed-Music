@@ -1,0 +1,824 @@
+package com.creed.music
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.creed.music.ui.theme.AppTheme
+import org.jellyfin.sdk.model.UUID
+import kotlin.time.Duration.Companion.milliseconds
+
+sealed class DetailDestination {
+    data class Album(val album: SelectedAlbum, val downloadedOnly: Boolean = false) : DetailDestination()
+    data class Artist(val artist: SelectedArtist, val downloadedOnly: Boolean = false) : DetailDestination()
+    data class Playlist(val playlist: JellyfinPlaylist, val downloadedOnly: Boolean = false) : DetailDestination()
+    data class Genre(val genreName: String) : DetailDestination()
+    data class Settings(val startOnAudioQuality: Boolean = false) : DetailDestination()
+    data object Account : DetailDestination()
+}
+
+@Composable
+fun MainScreen() {
+    val context = LocalContext.current
+    val colors = AppTheme.colors
+
+    LaunchedEffect(Unit) {
+        AppSettingsManager.init(context)
+        CustomIconPackManager.init(context)
+        PlayerManager.init(context)
+        DownloadManager.init(context)
+        LibrarySyncManager.init(context)
+
+        val prefs = context.getSharedPreferences("creed_sync_prefs", android.content.Context.MODE_PRIVATE)
+        val hasCompletedInitialSync = prefs.getBoolean("initial_full_sync_done", false)
+        val isLocalDbEmpty = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            LibrarySyncManager.isReady() && LibrarySyncManager.dao().getAllAlbumsOnce().isEmpty()
+        }
+
+        if (!hasCompletedInitialSync || isLocalDbEmpty) {
+            LibrarySyncManager.syncAllCaches()
+            prefs.edit().putBoolean("initial_full_sync_done", true).apply()
+        } else {
+            kotlinx.coroutines.delay(1500.milliseconds)
+            LibrarySyncManager.syncSmartStartup()
+        }
+    }
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var libraryPage by remember { mutableStateOf("hub") }
+    val detailStack = remember { mutableStateListOf<DetailDestination>() }
+    var showNowPlaying by remember { mutableStateOf(false) }
+    AnimatedCoverManager.isNowPlayingOpen = showNowPlaying
+
+    val topDestination = detailStack.lastOrNull()
+    val isAdaptiveScreenOnTop = AppSettingsManager.adaptiveBackgroundEnabled &&
+            (topDestination is DetailDestination.Album ||
+                    topDestination is DetailDestination.Artist ||
+                    topDestination is DetailDestination.Playlist)
+
+    val topImageUrl = when (topDestination) {
+        is DetailDestination.Album -> topDestination.album.imageUrl
+        is DetailDestination.Playlist -> topDestination.playlist.imageUrl
+        is DetailDestination.Artist -> ActiveScreenTheme.activeTopUrl
+        else -> null
+    }
+
+    val chromeColors = if (isAdaptiveScreenOnTop && topImageUrl != null) {
+        ActiveScreenTheme.colorsByUrl[topImageUrl] ?: colors
+    } else {
+        colors
+    }
+
+    val scaffoldBg = when (topDestination) {
+        is DetailDestination.Album, is DetailDestination.Playlist -> colors.surfaceGrouped
+        else -> colors.background
+    }
+
+    val canGoBack = showNowPlaying ||
+            detailStack.isNotEmpty() ||
+            (selectedTab == 3 && libraryPage != "hub") ||
+            selectedTab != 0
+
+    BackHandler(enabled = canGoBack) {
+        when {
+            showNowPlaying -> showNowPlaying = false
+            detailStack.isNotEmpty() -> detailStack.removeAt(detailStack.lastIndex)
+            selectedTab == 3 && libraryPage.startsWith("downloaded_") -> libraryPage = "downloaded"
+            selectedTab == 3 && libraryPage != "hub" -> libraryPage = "hub"
+            selectedTab != 0 -> selectedTab = 0
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = scaffoldBg,
+            contentWindowInsets = WindowInsets(0.dp),
+            bottomBar = {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.creed.music.ui.theme.LocalAppColors provides chromeColors
+                ) {
+                    val barColors = AppTheme.colors
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                    ) {
+                        CompactNowPlayingBar(
+                            onBarClick = { showNowPlaying = true }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(64.dp)
+                                    .shadow(elevation = 12.dp, shape = CircleShape)
+                                    .clip(CircleShape)
+                                    .background(barColors.floatingBar)
+                                    .border(
+                                        width = 1.dp,
+                                        color = barColors.border,
+                                        shape = CircleShape
+                                    )
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {},
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FloatingNavTab(
+                                    iconKey = "nav_home",
+                                    fallbackVector = Icons.Filled.Home,
+                                    label = "Home",
+                                    selected = selectedTab == 0,
+                                    onClick = {
+                                        selectedTab = 0
+                                        detailStack.clear()
+                                    }
+                                )
+                                FloatingNavTab(
+                                    iconKey = "nav_new",
+                                    fallbackVector = Icons.Filled.Explore,
+                                    label = "New",
+                                    selected = selectedTab == 1,
+                                    onClick = {
+                                        selectedTab = 1
+                                        detailStack.clear()
+                                    }
+                                )
+                                FloatingNavTab(
+                                    iconKey = "nav_radio",
+                                    fallbackVector = Icons.Filled.Radio,
+                                    label = "Radio",
+                                    selected = selectedTab == 2,
+                                    onClick = {
+                                        selectedTab = 2
+                                        detailStack.clear()
+                                    }
+                                )
+                                FloatingNavTab(
+                                    iconKey = "nav_library",
+                                    fallbackVector = Icons.Filled.Album,
+                                    label = "Library",
+                                    selected = selectedTab == 3,
+                                    onClick = {
+                                        selectedTab = 3
+                                        libraryPage = "hub"
+                                        detailStack.clear()
+                                    }
+                                )
+                                FloatingNavTab(
+                                    iconKey = "nav_search",
+                                    fallbackVector = Icons.Filled.Search,
+                                    label = "Search",
+                                    selected = selectedTab == 4,
+                                    onClick = {
+                                        selectedTab = 4
+                                        detailStack.clear()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = innerPadding.calculateTopPadding())
+            ) {
+                // 1. Base Tab Layer
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (selectedTab !in listOf(0, 1, 3)) Modifier.statusBarsPadding() else Modifier)
+                ) {
+                    when (selectedTab) {
+                        0 -> HomeScreen(
+                            onPlaylistClick = { playlist ->
+                                detailStack.add(DetailDestination.Playlist(playlist))
+                            },
+                            onAlbumClick = { album ->
+                                detailStack.add(
+                                    DetailDestination.Album(
+                                        SelectedAlbum(
+                                            id = album.id,
+                                            title = album.title,
+                                            artist = album.artist,
+                                            imageUrl = album.imageUrl
+                                        )
+                                    )
+                                )
+                            },
+                            onGenreClick = { genreName ->
+                                detailStack.add(DetailDestination.Genre(genreName))
+                            },
+                            onSettingsClick = {
+                                detailStack.add(DetailDestination.Settings())
+                            },
+                            onAccountClick = {
+                                detailStack.add(DetailDestination.Account)
+                            }
+                        )
+                        1 -> NewScreen(
+                            onAlbumClick = { album ->
+                                detailStack.add(
+                                    DetailDestination.Album(
+                                        SelectedAlbum(
+                                            id = album.id,
+                                            title = album.title,
+                                            artist = album.artist,
+                                            imageUrl = album.imageUrl
+                                        )
+                                    )
+                                )
+                            },
+                            onPlaylistClick = { playlist ->
+                                detailStack.add(DetailDestination.Playlist(playlist))
+                            }
+                        )
+                        2 -> RadioScreen()
+                        3 -> {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                LibraryHubScreen(
+                                    onPlaylistsClick = { libraryPage = "playlists" },
+                                    onArtistsClick = { libraryPage = "artists" },
+                                    onAlbumsClick = { libraryPage = "albums" },
+                                    onSongsClick = { libraryPage = "songs" },
+                                    onMusicVideosClick = { libraryPage = "music_videos" },
+                                    onDownloadedClick = { libraryPage = "downloaded" },
+                                    onAlbumClick = { album ->
+                                        detailStack.add(
+                                            DetailDestination.Album(
+                                                SelectedAlbum(
+                                                    id = album.id,
+                                                    title = album.title,
+                                                    artist = album.artist,
+                                                    imageUrl = album.imageUrl
+                                                )
+                                            )
+                                        )
+                                    }
+                                )
+                                if (libraryPage != "hub") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(colors.background)
+                                    ) {
+                                        when (libraryPage) {
+                                            "playlists" -> PlaylistScreen(
+                                                onBackClick = { libraryPage = "hub" },
+                                                onPlaylistClick = { playlist ->
+                                                    detailStack.add(DetailDestination.Playlist(playlist))
+                                                }
+                                            )
+                                            "artists" -> ArtistScreen(
+                                                onBackClick = { libraryPage = "hub" },
+                                                onArtistClick = { artist ->
+                                                    detailStack.add(
+                                                        DetailDestination.Artist(
+                                                            SelectedArtist(
+                                                                id = artist.id,
+                                                                name = artist.name
+                                                            )
+                                                        )
+                                                    )
+                                                }
+                                            )
+                                            "albums" -> AlbumScreen(
+                                                onBackClick = { libraryPage = "hub" },
+                                                onAlbumClick = { album ->
+                                                    detailStack.add(
+                                                        DetailDestination.Album(
+                                                            SelectedAlbum(
+                                                                id = album.id,
+                                                                title = album.title,
+                                                                artist = album.artist,
+                                                                imageUrl = album.imageUrl
+                                                            )
+                                                        )
+                                                    )
+                                                }
+                                            )
+                                            "songs" -> SongScreen(onBackClick = { libraryPage = "hub" })
+                                            "music_videos" -> MusicVideoScreen(onBackClick = {
+                                                libraryPage = "hub"
+                                            })
+                                            "downloaded" -> DownloadedScreen(
+                                                onBackClick = { libraryPage = "hub" },
+                                                onPlaylistsClick = { libraryPage = "downloaded_playlists" },
+                                                onAlbumsClick = { libraryPage = "downloaded_albums" },
+                                                onSongsClick = { libraryPage = "downloaded_songs" },
+                                                onMusicVideosClick = { libraryPage = "downloaded_music_videos" },
+                                                onAlbumClick = { album ->
+                                                    detailStack.add(
+                                                        DetailDestination.Album(
+                                                            SelectedAlbum(
+                                                                id = album.id,
+                                                                title = album.title,
+                                                                artist = album.artist,
+                                                                imageUrl = album.imageUrl
+                                                            )
+                                                        )
+                                                    )
+                                                }
+                                            )
+                                            "downloaded_playlists" -> PlaylistScreen(
+                                                onBackClick = { libraryPage = "downloaded" },
+                                                onPlaylistClick = { playlist ->
+                                                    detailStack.add(DetailDestination.Playlist(playlist))
+                                                },
+                                                downloadedOnly = true
+                                            )
+                                            "downloaded_artists" -> ArtistScreen(
+                                                onBackClick = { libraryPage = "downloaded" },
+                                                onArtistClick = { artist ->
+                                                    detailStack.add(
+                                                        DetailDestination.Artist(
+                                                            SelectedArtist(
+                                                                id = artist.id,
+                                                                name = artist.name
+                                                            )
+                                                        )
+                                                    )
+                                                },
+                                                downloadedOnly = true
+                                            )
+                                            "downloaded_albums" -> AlbumScreen(
+                                                onBackClick = { libraryPage = "downloaded" },
+                                                onAlbumClick = { album ->
+                                                    detailStack.add(
+                                                        DetailDestination.Album(
+                                                            SelectedAlbum(
+                                                                id = album.id,
+                                                                title = album.title,
+                                                                artist = album.artist,
+                                                                imageUrl = album.imageUrl
+                                                            )
+                                                        )
+                                                    )
+                                                },
+                                                downloadedOnly = true
+                                            )
+                                            "downloaded_songs" -> SongScreen(
+                                                onBackClick = { libraryPage = "downloaded" },
+                                                downloadedOnly = true
+                                            )
+                                            "downloaded_music_videos" -> MusicVideoScreen(
+                                                onBackClick = { libraryPage = "downloaded" },
+                                                downloadedOnly = true
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        4 -> SearchScreen(
+                            onAlbumClick = { album ->
+                                detailStack.add(
+                                    DetailDestination.Album(
+                                        SelectedAlbum(
+                                            id = album.id,
+                                            title = album.title,
+                                            artist = album.artist,
+                                            imageUrl = album.imageUrl
+                                        )
+                                    )
+                                )
+                            },
+                            onPlaylistClick = { playlist ->
+                                detailStack.add(DetailDestination.Playlist(playlist))
+                            },
+                            onArtistClick = { artist ->
+                                detailStack.add(
+                                    DetailDestination.Artist(
+                                        SelectedArtist(id = artist.id, name = artist.name)
+                                    )
+                                )
+                            },
+                            onGenreClick = { genreName ->
+                                detailStack.add(DetailDestination.Genre(genreName))
+                            }
+                        )
+                        else -> HomeScreen(
+                            onPlaylistClick = { playlist ->
+                                detailStack.add(DetailDestination.Playlist(playlist))
+                            },
+                            onAlbumClick = { album ->
+                                detailStack.add(
+                                    DetailDestination.Album(
+                                        SelectedAlbum(
+                                            id = album.id,
+                                            title = album.title,
+                                            artist = album.artist,
+                                            imageUrl = album.imageUrl
+                                        )
+                                    )
+                                )
+                            },
+                            onGenreClick = { genreName ->
+                                detailStack.add(DetailDestination.Genre(genreName))
+                            },
+                            onSettingsClick = {
+                                detailStack.add(DetailDestination.Settings())
+                            },
+                            onAccountClick = {
+                                detailStack.add(DetailDestination.Account)
+                            }
+                        )
+                    }
+                }
+                // 2. Layered Detail Navigation Stack
+                detailStack.forEachIndexed { index, destination ->
+                    val popTop = {
+                        if (detailStack.isNotEmpty() && index == detailStack.lastIndex) {
+                            detailStack.removeAt(detailStack.lastIndex)
+                        }
+                    }
+                    when (destination) {
+                        is DetailDestination.Genre -> {
+                            GenreDetailScreen(
+                                genreName = destination.genreName,
+                                onBackClick = popTop,
+                                onAlbumClick = { album ->
+                                    detailStack.add(
+                                        DetailDestination.Album(
+                                            SelectedAlbum(
+                                                id = album.id,
+                                                title = album.title,
+                                                artist = album.artist,
+                                                imageUrl = album.imageUrl
+                                            )
+                                        )
+                                    )
+                                },
+                                onPlaylistClick = { playlist ->
+                                    detailStack.add(DetailDestination.Playlist(playlist))
+                                },
+                                onArtistClick = { artist ->
+                                    detailStack.add(
+                                        DetailDestination.Artist(
+                                            SelectedArtist(id = artist.id, name = artist.name)
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                        is DetailDestination.Playlist -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(colors.surfaceGrouped)
+                            ) {
+                                PlaylistDetailScreen(
+                                    playlist = destination.playlist,
+                                    onBackClick = popTop
+                                )
+                            }
+                        }
+                        is DetailDestination.Artist -> {
+                            ArtistDetailScreen(
+                                artistId = destination.artist.id,
+                                artistName = destination.artist.name,
+                                bannerColor = destination.artist.bannerColor,
+                                onBackClick = popTop,
+                                onAlbumClick = { album ->
+                                    detailStack.add(
+                                        DetailDestination.Album(
+                                            SelectedAlbum(
+                                                id = album.id,
+                                                title = album.title,
+                                                artist = album.artist,
+                                                imageUrl = album.imageUrl
+                                            )
+                                        )
+                                    )
+                                },
+                                onPlaylistClick = { playlist ->
+                                    detailStack.add(DetailDestination.Playlist(playlist))
+                                },
+                                onArtistClick = { similarArtist ->
+                                    detailStack.add(
+                                        DetailDestination.Artist(
+                                            SelectedArtist(
+                                                id = similarArtist.id,
+                                                name = similarArtist.name
+                                            )
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                        is DetailDestination.Album -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(colors.surfaceGrouped)
+                            ) {
+                                AlbumDetailScreen(
+                                    albumId = destination.album.id,
+                                    albumTitle = destination.album.title,
+                                    artistName = destination.album.artist,
+                                    imageUrl = destination.album.imageUrl,
+                                    coverColor = destination.album.coverColor,
+                                    onBackClick = popTop,
+                                    onArtistClick = { artistName, artistId ->
+                                        detailStack.add(
+                                            DetailDestination.Artist(
+                                                SelectedArtist(id = artistId, name = artistName)
+                                            )
+                                        )
+                                    },
+                                    onAlbumClick = { nextAlbum ->
+                                        detailStack.add(
+                                            DetailDestination.Album(
+                                                SelectedAlbum(
+                                                    id = nextAlbum.id,
+                                                    title = nextAlbum.title,
+                                                    artist = nextAlbum.artist,
+                                                    imageUrl = nextAlbum.imageUrl
+                                                )
+                                            )
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                        is DetailDestination.Settings -> {
+                            SettingsScreen(
+                                startOnAudioQuality = destination.startOnAudioQuality,
+                                onBackClick = popTop,
+                                onOpenDownloadedMusic = {
+                                    detailStack.clear()
+                                    selectedTab = 3
+                                    libraryPage = "downloaded"
+                                },
+                                onLoggedOut = {
+                                    detailStack.clear()
+                                    (context as? android.app.Activity)?.recreate()
+                                }
+                            )
+                        }
+                        is DetailDestination.Account -> {
+                            AccountScreen(
+                                onBackClick = popTop,
+                                onLoggedOut = {
+                                    detailStack.clear()
+                                    (context as? android.app.Activity)?.recreate()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        // 3. Full-Screen Now Playing Overlay
+        AnimatedVisibility(
+            visible = showNowPlaying,
+            enter = slideInVertically(
+                initialOffsetY = { fullHeight -> fullHeight },
+                animationSpec = tween(
+                    durationMillis = 520,
+                    easing = FastOutSlowInEasing
+                )
+            ),
+            exit = slideOutVertically(
+                targetOffsetY = { fullHeight -> fullHeight },
+                animationSpec = tween(
+                    durationMillis = 480,
+                    easing = FastOutSlowInEasing
+                )
+            ),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            NowPlayingScreen(
+                onDismiss = { showNowPlaying = false },
+                onGoToArtist = { artistName, artistId ->
+                    detailStack.add(
+                        DetailDestination.Artist(
+                            SelectedArtist(id = artistId, name = artistName)
+                        )
+                    )
+                },
+                onGoToAlbum = { albumTitle, artistName, albumId, imageUrl ->
+                    detailStack.add(
+                        DetailDestination.Album(
+                            SelectedAlbum(
+                                id = albumId,
+                                title = albumTitle,
+                                artist = artistName,
+                                imageUrl = imageUrl
+                            )
+                        )
+                    )
+                },
+                onOpenAudioQualitySettings = {
+                    detailStack.add(DetailDestination.Settings(startOnAudioQuality = true))
+                }
+            )
+        }
+        // 4. Global Context Option Sheets
+        GlobalSongOptionsSheet()
+        GlobalAlbumOptionsSheet()
+        GlobalArtistOptionsSheet()
+        GlobalMusicVideoOptionsSheet()
+        GlobalPlaylistOptionsSheet()
+        GlobalAddToPlaylistSheet()
+    }
+}
+@Preview(showBackground = true)
+@Composable
+fun MainScreenPreview() {
+    MainScreen()
+}
+@Composable
+fun FloatingNavTab(
+    iconKey: String,
+    fallbackVector: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = AppTheme.colors
+    val activeColor = if (selected) colors.ink else colors.faintInk
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        PackableIcon(
+            iconKey = iconKey,
+            contentDescription = label,
+            tint = activeColor,
+            fallbackVector = fallbackVector,
+            modifier = Modifier.size(28.dp)
+        )
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight(800),
+            color = activeColor
+        )
+    }
+}
+@Composable
+fun CompactNowPlayingBar(
+    onBarClick: () -> Unit = {}
+) {
+    val colors = AppTheme.colors
+    val track = PlayerManager.currentTrack
+    val isPlaying = PlayerManager.isPlaying
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .height(56.dp)
+            .shadow(elevation = 10.dp, shape = CircleShape)
+            .clip(CircleShape)
+            .background(colors.floatingBar)
+            .border(
+                width = 1.dp,
+                color = colors.border,
+                shape = CircleShape
+            )
+            .clickable { onBarClick() }
+            .padding(start = 10.dp, end = 8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(colors.surfaceCard)
+        ) {
+            if (track?.imageUrl != null) {
+                StaticOriginalImage(
+                    imageUrl = track.imageUrl,
+                    contentDescription = track.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp)
+        ) {
+            Text(
+                text = track?.title ?: "Not Playing",
+                fontSize = 14.sp,
+                fontWeight = FontWeight(900),
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = track?.artist?.let { formatArtistString(it) } ?: "Tap any song to play",
+                fontSize = 12.sp,
+                color = colors.softInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(
+            onClick = { PlayerManager.togglePlayPause() },
+            modifier = Modifier.size(45.dp)
+        ) {
+            PackableIcon(
+                iconKey = if (isPlaying) "playback_pause" else "playback_play",
+                contentDescription = if (isPlaying) "Pause" else "Play",
+                tint = colors.ink,
+                fallbackVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+        IconButton(
+            onClick = { PlayerManager.skipNext() },
+            modifier = Modifier.size(45.dp)
+        ) {
+            PackableIcon(
+                iconKey = "playback_next",
+                contentDescription = "Next Track",
+                tint = colors.ink,
+                fallbackVector = Icons.Filled.SkipNext,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+    }
+}
+data class SelectedAlbum(
+    val id: UUID? = null,
+    val title: String,
+    val artist: String,
+    val imageUrl: String? = null,
+    val coverColor: Color = Color(0xFF424242)
+)
+data class SelectedArtist(
+    val id: UUID? = null,
+    val name: String,
+    val bannerColor: Color = Color(0xFF616161)
+)

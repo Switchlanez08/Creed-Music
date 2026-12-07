@@ -1,0 +1,537 @@
+package com.creed.music
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.creed.music.ui.theme.AppTheme
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlaylistDetailScreen(
+    playlist: JellyfinPlaylist,
+    downloadedOnly: Boolean = false,
+    onBackClick: () -> Unit
+) {
+    var detail by remember { mutableStateOf<JellyfinPlaylistDetail?>(null) }
+    val colors = rememberDetailAdaptiveColors(detail?.imageUrl ?: playlist.imageUrl)
+    var isLoading by remember { mutableStateOf(true) }
+    var showFullNotesSheet by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    LaunchedEffect(playlist.id) {
+        isLoading = true
+        detail = JellyfinManager.getPlaylistDetails(playlist.id)
+        isLoading = false
+    }
+
+    val displayTitle = detail?.title ?: playlist.title
+    val displayImageUrl = detail?.imageUrl ?: playlist.imageUrl
+    val displayDescription = detail?.overview ?: ""
+    val rawTracks = detail?.tracks ?: emptyList()
+    val tracks = remember(rawTracks, downloadedOnly, DownloadManager.trackStates.size) {
+        if (downloadedOnly) rawTracks.filter { DownloadManager.isDownloaded(it.id) } else rawTracks
+    }
+
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
+    val currentPlaylistObj = playlist.copy(
+        title = displayTitle,
+        imageUrl = displayImageUrl,
+        songCount = if (tracks.isNotEmpty()) tracks.size else playlist.songCount
+    )
+    val allDownloaded = tracks.isNotEmpty() && tracks.all { DownloadManager.isDownloaded(it.id) }
+
+    if (showFullNotesSheet && displayDescription.isNotEmpty()) {
+        ModalBottomSheet(
+            onDismissRequest = { showFullNotesSheet = false },
+            containerColor = colors.surfaceCard,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 32.dp)
+            ) {
+                Text(
+                    text = displayTitle,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.ink,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = displayDescription,
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp,
+                        color = colors.softInk
+                    )
+                }
+            }
+        }
+    }
+
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.creed.music.ui.theme.LocalAppColors provides colors
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background)
+        ) {
+            LazyColumn(
+                contentPadding = PaddingValues(top = statusBarHeight, bottom = 170.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                item {
+                    Spacer(modifier = Modifier.height(62.dp))
+                }
+
+                // Centered Artwork + Title ★ + Curator + Quality Subtitle
+                item {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(300.dp)
+                                .shadow(elevation = 14.dp, shape = RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.surfaceCard)
+                                .combinedClickable(
+                                    onClick = {},
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                        PlaylistMenuManager.open(currentPlaylistObj)
+                                    }
+                                )
+                        ) {
+                            if (displayImageUrl != null) {
+                                SingleAnimatedCover(
+                                    ownerId = "playlist_detail_${playlist.id}",
+                                    imageUrl = displayImageUrl,
+                                    contentDescription = displayTitle,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                    contentDescription = null,
+                                    tint = colors.softInk,
+                                    modifier = Modifier.size(64.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 18.dp)
+                        ) {
+                            Text(
+                                text = displayTitle,
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.ink,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (displayTitle.equals("Favourite Songs", ignoreCase = true) ||
+                                displayTitle.equals("Favorite Songs", ignoreCase = true)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Star,
+                                    contentDescription = "Favourite Playlist",
+                                    tint = colors.faintInk,
+                                    modifier = Modifier
+                                        .padding(start = 5.dp)
+                                        .size(15.dp)
+                                )
+                            }
+                        }
+                        val summaryText = detail?.summaryText ?: ""
+                        if (summaryText.isNotEmpty()) {
+                            Text(
+                                text = summaryText,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.softInk,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = "Just Updated",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.softInk,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+// 3-Button Action Row: [Shuffle]  [▶ Play]  [↓ Download]
+                item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 70.dp, vertical = 18.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (tracks.isNotEmpty()) PlayerManager.playTracks(
+                                    tracks.shuffled(),
+                                    0
+                                )
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                        ) {
+                            PackableIcon(
+                                iconKey = "action_shuffle",
+                                contentDescription = "Shuffle",
+                                tint = colors.ink,
+                                fallbackVector = Icons.Filled.Shuffle,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                if (tracks.isNotEmpty()) PlayerManager.playTracks(tracks, 0)
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accent,
+                                contentColor = colors.onAccent
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                        ) {
+                            PackableIcon(
+                                iconKey = "playback_play",
+                                contentDescription = "Play",
+                                tint = colors.onAccent,
+                                fallbackVector = Icons.Filled.PlayArrow,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                "Play",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight(700),
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                if (tracks.isNotEmpty()) {
+                                    if (allDownloaded) {
+                                        DownloadManager.deleteDownloads(tracks.map { it.id })
+                                        Toast.makeText(
+                                            context,
+                                            "Removed Download",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        DownloadManager.enqueueTracks(tracks)
+                                        Toast.makeText(
+                                            context,
+                                            "Downloading ${tracks.size} songs",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                        ) {
+                            PackableIcon(
+                                iconKey = if (allDownloaded) "action_delete" else "action_download",
+                                contentDescription = if (allDownloaded) "Remove Download" else "Download",
+                                tint = colors.ink,
+                                fallbackVector = if (allDownloaded) Icons.Outlined.Delete else Icons.Outlined.ArrowDownward,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    if (displayDescription.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showFullNotesSheet = true }
+                                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                        ) {
+                            Text(
+                                text = displayDescription,
+                                fontSize = 13.5.sp,
+                                lineHeight = 19.sp,
+                                color = colors.softInk,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "MORE",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.ink,
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = colors.divider, thickness = 0.8.dp)
+                }
+                if (isLoading) {
+                    item {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp)
+                        ) {
+                            CircularProgressIndicator(color = colors.ink)
+                        }
+                    }
+                } else {
+                    itemsIndexed(
+                        tracks,
+                        key = { index, track -> "${track.id}_$index" }) { index, track ->
+                        PlaylistTrackRow(
+                            track = track,
+                            isCurrentTrack = PlayerManager.currentTrack?.id == track.id,
+                            onClick = { PlayerManager.playTracks(tracks, index) }
+                        )
+                    }
+                    if (tracks.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}",
+                                fontSize = 13.sp,
+                                color = colors.softInk,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+// Static Floating Top Bar: [←] on left, [Share] + [⋮] on right
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = colors.ink,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+@Composable
+fun PlaylistTrackRow(
+    track: PlayingTrack,
+    isCurrentTrack: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = AppTheme.colors
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    SongMenuManager.open(track)
+                }
+            )
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(colors.surfaceCard)
+            ) {
+                if (track.imageUrl != null) {
+                    StaticOriginalImage(
+                        imageUrl = track.imageUrl,
+                        contentDescription = track.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                if (isCurrentTrack) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.45f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Equalizer,
+                            contentDescription = "Playing",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = track.title,
+                        fontSize = 16.sp,
+                        fontWeight = if (isCurrentTrack) FontWeight.SemiBold else FontWeight.Normal,
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (track.isExplicit) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .padding(start = 6.dp)
+                                .size(15.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(colors.ink)
+                        ) {
+                            Text(
+                                "E",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.background
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = formatArtistString(track.artist),
+                    fontSize = 14.sp,
+                    color = colors.softInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            TrackDownloadBadge(
+                trackId = track.id,
+                modifier = Modifier.padding(start = 6.dp)
+            )
+            IconButton(
+                onClick = { SongMenuManager.open(track) },
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.MoreVert,
+                    contentDescription = "Song Options",
+                    tint = colors.softInk,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        HorizontalDivider(
+            color = colors.divider,
+            thickness = 0.8.dp,
+            modifier = Modifier.padding(start = 84.dp)
+        )
+    }
+}

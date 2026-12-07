@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+
+    <!-- Outer ring -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M50,6 A44,44 0 1,1 50,94 A44,44 0 1,1 50,6 Z M50,15 A35,35 0 1,0 50,85 A35,35 0 1,0 50,15 Z" />
+
+    <!-- Inner upward-pointing crescent -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M39.5,20.5 A31.5,31.5 0 1,0 60.5,20.5 A22.5,23.5 0 1,1 39.5,20.5 Z" />
+</vector>

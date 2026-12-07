@@ -1,0 +1,26 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+.kotlin
+
+# Crash logs & temporary files
+hs_err_pid*.log
+replay_pid*.log
+folder_tree.txt
+
+# Signing keys & secrets (NEVER upload these!)
+*.jks
+*.keystore
+key.properties

@@ -1,0 +1,21 @@
+# Keep all classes in your app package (prevents Gson, Room, and Compose state crashes)
+-keep class com.creed.music.** { *; }
+
+# Keep Jellyfin SDK models and API interfaces
+-keep class org.jellyfin.sdk.** { *; }
+
+# Keep Media3 / ExoPlayer & Jellyfin FFmpeg extensions
+-keep class androidx.media3.** { *; }
+-keep class org.jellyfin.media3.** { *; }
+
+# Gson specific rules
+-keepattributes Signature
+-keepattributes *Annotation*
+-dontwarn sun.misc.**
+-keep class com.google.gson.** { *; }
+-keep class * implements com.google.gson.TypeAdapterFactory
+-keep class * implements com.google.gson.JsonSerializer
+-keep class * implements com.google.gson.JsonDeserializer
+
+# Suppress SLF4J warnings during R8 build
+-dontwarn org.slf4j.**

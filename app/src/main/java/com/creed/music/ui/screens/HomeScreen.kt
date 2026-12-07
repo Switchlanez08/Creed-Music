@@ -1,0 +1,1351 @@
+package com.creed.music
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import com.creed.music.ui.theme.AppTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import android.graphics.Bitmap
+import androidx.core.graphics.drawable.toBitmap
+import coil.Coil
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
+
+@Composable
+fun HomeScreen(
+    onPlaylistClick: (JellyfinPlaylist) -> Unit = {},
+    onAlbumClick: (JellyfinAlbum) -> Unit = {},
+    onGenreClick: (String) -> Unit = {},
+    onSettingsClick: () -> Unit = {},
+    onAccountClick: () -> Unit = {}
+) {
+    var topPicks by remember { mutableStateOf<List<JellyfinHomeTopPick>>(emptyList()) }
+    var recommendedPlaylists by remember { mutableStateOf<List<JellyfinHomeTopPick>>(emptyList()) }
+    var recentlyPlayed by remember { mutableStateOf<List<JellyfinAlbum>>(emptyList()) }
+    var stations by remember { mutableStateOf<List<JellyfinPlaylist>>(emptyList()) }
+    var moods by remember { mutableStateOf<List<JellyfinPlaylist>>(emptyList()) }
+    var moreLikeSection by remember { mutableStateOf<JellyfinMoreLikeSection?>(null) }
+    var secondMoreLikeSection by remember { mutableStateOf<JellyfinMoreLikeSection?>(null) }
+    var newReleases by remember { mutableStateOf<List<JellyfinAlbum>>(emptyList()) }
+    var essentialGenreSection by remember { mutableStateOf<JellyfinHomeEssentialGenreSection?>(null) }
+    var genreSection by remember { mutableStateOf<JellyfinHomeGenreSection?>(null) }
+    var secondGenreSection by remember { mutableStateOf<JellyfinHomeGenreSection?>(null) }
+    var decadeSection by remember { mutableStateOf<JellyfinDecadeSection?>(null) }
+    var secondDecadeSection by remember { mutableStateOf<JellyfinDecadeSection?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    var activeGridTitle by remember { mutableStateOf<String?>(null) }
+    var activeGridAlbums by remember { mutableStateOf<List<JellyfinAlbum>>(emptyList()) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isSyncingLibrary by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = activeGridTitle != null || showMoreMenu) {
+        when {
+            showMoreMenu -> showMoreMenu = false
+            activeGridTitle != null -> activeGridTitle = null
+        }
+    }
+
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.coroutineScope {
+            val topPicksJob = async { JellyfinManager.getHomeTopPicks() }
+            val recommendedJob = async { JellyfinManager.getRecommendedPlaylists() }
+            val recentJob = async { JellyfinManager.getRecentlyPlayedAlbums() }
+            val stationsJob = async { JellyfinManager.getStationsForYou() }
+            val moodsJob = async { JellyfinManager.getMoodPlaylists() }
+            val newReleasesJob = async { JellyfinManager.getNewReleasesForYou() }
+            val essentialJob = async { JellyfinManager.getRandomHomeEssentialGenreSection() }
+            val genreJob = async { JellyfinManager.getRandomHomeGenreSection() }
+            val decadeJob = async { JellyfinManager.getRandomDecadeSection() }
+            val cachedMoreLike1Job = async {
+                JellyfinManager.getMoreLikeRecentAlbum(emptyList(), slotKey = "slot_1", forceNetwork = false)
+            }
+            val cachedMoreLike2Job = async {
+                JellyfinManager.getMoreLikeRecentAlbum(emptyList(), slotKey = "slot_2", forceNetwork = false)
+            }
+
+            topPicks = topPicksJob.await()
+            recommendedPlaylists = recommendedJob.await()
+            val recent = recentJob.await()
+            recentlyPlayed = recent
+            stations = stationsJob.await()
+            moods = moodsJob.await()
+            newReleases = newReleasesJob.await()
+            essentialGenreSection = essentialJob.await()
+            moreLikeSection = cachedMoreLike1Job.await()
+            secondMoreLikeSection = cachedMoreLike2Job.await()
+
+            // Paint Home immediately with cached shelves
+            isLoading = false
+
+            // Fill in the remaining dynamic shelves in parallel
+            val firstGenre = genreJob.await()
+            val firstDecade = decadeJob.await()
+            genreSection = firstGenre
+            decadeSection = firstDecade
+
+            val secondGenreJob = async {
+                JellyfinManager.getRandomHomeGenreSection(excludeGenreName = firstGenre?.genreName)
+            }
+            val secondDecadeJob = async {
+                JellyfinManager.getRandomDecadeSection(excludeDecadeLabel = firstDecade?.decadeLabel)
+            }
+            secondGenreSection = secondGenreJob.await()
+            secondDecadeSection = secondDecadeJob.await()
+
+            // Refresh Recently Played & both More Like shelves once on app launch
+            launch {
+                val freshRecent = JellyfinManager.getRecentlyPlayedAlbums(forceNetwork = true)
+                val seedSource = freshRecent.ifEmpty { recent }
+                if (freshRecent.isNotEmpty()) {
+                    recentlyPlayed = freshRecent
+                }
+                if (seedSource.isNotEmpty()) {
+                    val freshFirstMore = JellyfinManager.getMoreLikeRecentAlbum(
+                        recentAlbums = seedSource,
+                        slotKey = "slot_1",
+                        forceNetwork = true
+                    )
+                    if (freshFirstMore != null) {
+                        moreLikeSection = freshFirstMore
+                        val freshSecondMore = JellyfinManager.getMoreLikeRecentAlbum(
+                            recentAlbums = seedSource,
+                            excludeAlbumId = freshFirstMore.seedAlbum.id,
+                            slotKey = "slot_2",
+                            forceNetwork = true
+                        )
+                        if (freshSecondMore != null) {
+                            secondMoreLikeSection = freshSecondMore
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Refresh Recently Played when a new track starts (More Like shelves refresh only on app launch)
+    val currentTrackId = PlayerManager.currentTrack?.id
+    LaunchedEffect(currentTrackId) {
+        if (currentTrackId != null) {
+            delay(1500.milliseconds)
+            val freshRecent = JellyfinManager.getRecentlyPlayedAlbums(forceNetwork = true)
+            if (freshRecent.isNotEmpty()) {
+                recentlyPlayed = freshRecent
+            }
+        }
+    }
+    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
+    val colors = AppTheme.colors
+
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+    ) {
+        if (isLoading) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                CircularProgressIndicator(color = colors.ink)
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(
+                    top = statusBarHeight,
+                    bottom = 170.dp
+                ),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                // Scrollable Large Title (scrolls up with the rest of the page)
+                item(key = "home_large_title") {
+                    Text(
+                        text = "Home", // Change to "Home" if you want the original title back
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight(1000),
+                        color = colors.ink,
+                        modifier = Modifier.padding(start = 16.dp, end = 64.dp, top = 16.dp, bottom = 10.dp)
+                    )
+                }
+                // 1. Top Picks for You
+                if (topPicks.isNotEmpty()) {
+                    item(key = "section_top_picks", contentType = "top_picks_row") {
+                    Column(modifier = Modifier.padding(top = 6.dp)) {
+                                Text(
+                                    text = "Top Picks for You",
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight(900),
+                                    color = colors.ink,
+                                    modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
+                                )
+
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(topPicks, key = { "top_pick_${it.id}" }) { pick ->
+                                        val playlistObj = JellyfinPlaylist(
+                                            id = pick.id,
+                                            title = pick.title,
+                                            songCount = pick.songCount,
+                                            imageUrl = pick.imageUrl
+                                        )
+                                        TopPickCard(
+                                            pick = pick,
+                                            onClick = { onPlaylistClick(playlistObj) },
+                                            onLongClick = { PlaylistMenuManager.open(playlistObj) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Recently Played >
+                if (recentlyPlayed.isNotEmpty()) {
+                    item(key = "section_recently_played", contentType = "album_row") {
+                    Column(modifier = Modifier.padding(top = 26.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            activeGridTitle = "Recently Played"
+                                            activeGridAlbums = recentlyPlayed
+                                        }
+                                        .padding(start = 16.dp, end = 8.dp, bottom = 12.dp)
+                                ) {
+                                    Text(
+                                        text = "Recently Played",
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight(900),
+                                        color = colors.ink
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = "See all Recently Played",
+                                        tint = colors.softInk
+                                    )
+                                }
+
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    items(recentlyPlayed, key = { "recent_played_${it.id}" }) { album ->
+                                        HomeSquareAlbumCard(
+                                            album = album,
+                                            onClick = { onAlbumClick(album) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                val playStationShuffled: (JellyfinPlaylist) -> Unit = { station ->
+                    scope.launch {
+                        val detail = JellyfinManager.getPlaylistDetails(station.id)
+                        val tracks = detail?.tracks.orEmpty()
+                        if (tracks.isNotEmpty()) {
+                            PlayerManager.playTracks(tracks.shuffled(), 0)
+                        } else {
+                            Toast.makeText(context, "No tracks in ${station.title}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+
+                // 3. Stations for You (Playlists tagged "SARS", shuffled each launch)
+                if (stations.isNotEmpty()) {
+                    item(key = "section_stations", contentType = "station_row") {
+                        Column(modifier = Modifier.padding(top = 26.dp)) {
+                            Text(
+                                text = "Stations for You",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight(900),
+                                color = colors.ink,
+                                modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
+                            )
+
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(stations, key = { "station_${it.id}" }) { station ->
+                                    StationForYouCard(
+                                        station = station,
+                                        onClick = { playStationShuffled(station) },
+                                        onLongClick = { PlaylistMenuManager.open(station) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                // 4. Find Your Mood (Playlists tagged "MOOD")
+                if (moods.isNotEmpty()) {
+                    item(key = "section_moods", contentType = "station_row") {
+                        Column(modifier = Modifier.padding(top = 26.dp)) {
+                            Text(
+                                text = "Find Your Mood",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight(900),
+                                color = colors.ink,
+                                modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
+                            )
+
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(moods, key = { "mood_${it.id}" }) { mood ->
+                                    StationForYouCard(
+                                        station = mood,
+                                        onClick = { playStationShuffled(mood) },
+                                        onLongClick = { PlaylistMenuManager.open(mood) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 5. More Like [Recently Played Album] >
+                    val moreLike = moreLikeSection
+                if (moreLike != null && moreLike.similarAlbums.isNotEmpty()) {
+                    item(key = "section_more_like_1", contentType = "more_like_row") {
+                    Column(modifier = Modifier.padding(top = 28.dp)) {
+                                // Header: Seed Album Thumbnail + "More Like" + Bold Seed Album Title >
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            activeGridTitle = "More Like ${moreLike.seedAlbum.title}"
+                                            activeGridAlbums = moreLike.similarAlbums
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(colors.surfaceCard)
+                                            .clickable { onAlbumClick(moreLike.seedAlbum) }
+                                    ) {
+                                        if (moreLike.seedAlbum.imageUrl != null) {
+                                            StaticOriginalImage(
+                                                imageUrl = moreLike.seedAlbum.imageUrl,
+                                                contentDescription = moreLike.seedAlbum.title,
+                                                contentScale = ContentScale.Crop,
+                                                maxSizePx = 150,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(start = 12.dp)
+                                    ) {
+                                        Text(
+                                            text = "More Like",
+                                            fontSize = 13.sp,
+                                            color = colors.softInk
+                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = moreLike.seedAlbum.title,
+                                                fontSize = 20.sp,
+                                                fontWeight = FontWeight(900),
+                                                color = colors.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = "See all similar albums",
+                                                tint = colors.softInk
+                                            )
+                                        }
+                                    }
+                                }
+
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.padding(top = 10.dp)
+                                ) {
+                                    items(moreLike.similarAlbums, key = { "more_like_${it.id}" }) { album ->
+                                        HomeSquareAlbumCard(
+                                            album = album,
+                                            onClick = { onAlbumClick(album) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // 6. New Releases for You >
+                if (newReleases.isNotEmpty()) {
+                    item(key = "section_new_releases", contentType = "album_row") {
+                    Column(modifier = Modifier.padding(top = 26.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            activeGridTitle = "New Releases for You"
+                                            activeGridAlbums = newReleases
+                                        }
+                                        .padding(start = 16.dp, end = 8.dp, bottom = 12.dp)
+                                ) {
+                                    Text(
+                                        text = "New Releases for You",
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight(900),
+                                        color = colors.ink
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = "See all New Releases for You",
+                                        tint = colors.softInk
+                                    )
+                                }
+
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(newReleases, key = { "home_new_rel_${it.id}" }) { album ->
+                                HomeSquareAlbumCard(
+                                    album = album,
+                                    onClick = { onAlbumClick(album) }
+                                )
+                            }
+                        }
+                    }
+                    }
+                }
+
+                // 4B. Recommended Playlists (Tall color-sampled cards matching Top Picks for You)
+                if (recommendedPlaylists.isNotEmpty()) {
+                    item(key = "section_recommended_playlists", contentType = "top_picks_row") {
+                        Column(modifier = Modifier.padding(top = 26.dp)) {
+                            Text(
+                                text = "Recommended Playlists",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight(900),
+                                color = colors.ink,
+                                modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
+                            )
+
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                items(recommendedPlaylists, key = { "rec_pl_${it.id}" }) { pick ->
+                                    val playlistObj = JellyfinPlaylist(
+                                        id = pick.id,
+                                        title = pick.title,
+                                        songCount = pick.songCount,
+                                        imageUrl = pick.imageUrl
+                                    )
+                                    TopPickCard(
+                                        pick = pick,
+                                        onClick = { onPlaylistClick(playlistObj) },
+                                        onLongClick = { PlaylistMenuManager.open(playlistObj) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 6B. Essential [Random Genre] Albums >
+                val essentialSection = essentialGenreSection
+                if (essentialSection != null && essentialSection.albums.isNotEmpty()) {
+                    val sectionTitle = "Essential ${essentialSection.genreName} Albums"
+                    item(key = "section_essential_albums", contentType = "album_row") {
+                        Column(modifier = Modifier.padding(top = 26.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        activeGridTitle = sectionTitle
+                                        activeGridAlbums = essentialSection.albums
+                                    }
+                                    .padding(start = 16.dp, end = 8.dp, bottom = 12.dp)
+                            ) {
+                                Text(
+                                    text = sectionTitle,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight(900),
+                                    color = colors.ink
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "See all $sectionTitle",
+                                    tint = colors.softInk
+                                )
+                            }
+
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(essentialSection.albums, key = { "home_essential_${it.id}" }) { album ->
+                                    HomeSquareAlbumCard(
+                                        album = album,
+                                        onClick = { onAlbumClick(album) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                // 7. Random Genre Spotlight (Different genre & random order every launch)
+                    val randomGenre = genreSection
+                if (randomGenre != null && randomGenre.items.isNotEmpty()) {
+                    item(key = "section_genre", contentType = "genre_row") {
+                    Column(modifier = Modifier.padding(top = 26.dp)) {
+                                Text(
+                                    text = randomGenre.genreName,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight(900),
+                                    color = colors.ink,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onGenreClick(randomGenre.genreName) }
+                                        .padding(start = 16.dp, end = 8.dp, bottom = 12.dp)
+                                )
+
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    items(randomGenre.items, key = { "home_genre_${it.id}" }) { entry ->
+                                        HomeGenreMixedCard(
+                                            item = entry,
+                                            onClick = {
+                                                if (entry.isPlaylist) {
+                                                    onPlaylistClick(
+                                                        JellyfinPlaylist(
+                                                            id = entry.id,
+                                                            title = entry.title,
+                                                            songCount = entry.songCount,
+                                                            imageUrl = entry.imageUrl
+                                                        )
+                                                    )
+                                                } else {
+                                                    onAlbumClick(
+                                                        JellyfinAlbum(
+                                                            id = entry.id,
+                                                            title = entry.title,
+                                                            artist = entry.subtitle,
+                                                            imageUrl = entry.imageUrl,
+                                                            isExplicit = entry.isExplicit
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // 8. Decade Spotlight (e.g., "2010s")
+                    val decade = decadeSection
+                    if (decade != null && decade.albums.isNotEmpty()) {
+                        item(key = "section_decade", contentType = "album_row") {
+                    Column(modifier = Modifier.padding(top = 26.dp)) {
+                                Text(
+                                    text = decade.decadeLabel,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight(900),
+                                    color = colors.ink,
+                                    modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
+                                )
+
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    items(decade.albums, key = { "home_decade_${it.id}" }) { album ->
+                                        HomeSquareAlbumCard(
+                                            album = album,
+                                            onClick = { onAlbumClick(album) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                // 9. Second More Like [Different Recent Album] >
+                val secondMoreLike = secondMoreLikeSection
+                if (secondMoreLike != null && secondMoreLike.similarAlbums.isNotEmpty()) {
+                    item(key = "section_more_like_2", contentType = "more_like_row") {
+                        HomeMoreLikeRow(
+                            section = secondMoreLike,
+                            onSeedClick = { onAlbumClick(secondMoreLike.seedAlbum) },
+                            onHeaderClick = {
+                                activeGridTitle = "More Like ${secondMoreLike.seedAlbum.title}"
+                                activeGridAlbums = secondMoreLike.similarAlbums
+                            },
+                            onAlbumClick = onAlbumClick
+                        )
+                    }
+                }
+                // 10. Second Genre Spotlight (Guaranteed different genre from section 7)
+                val secondRandomGenre = secondGenreSection
+                if (secondRandomGenre != null && secondRandomGenre.items.isNotEmpty()) {
+                    item(key = "section_genre_2", contentType = "genre_row") {
+                        Column(modifier = Modifier.padding(top = 26.dp)) {
+                            Text(
+                                text = secondRandomGenre.genreName,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight(900),
+                                color = colors.ink,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onGenreClick(secondRandomGenre.genreName) }
+                                    .padding(start = 16.dp, end = 8.dp, bottom = 12.dp)
+                            )
+
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(secondRandomGenre.items, key = { "home_genre_2_${it.id}" }) { entry ->
+                                    HomeGenreMixedCard(
+                                        item = entry,
+                                        onClick = {
+                                            if (entry.isPlaylist) {
+                                                onPlaylistClick(
+                                                    JellyfinPlaylist(
+                                                        id = entry.id,
+                                                        title = entry.title,
+                                                        songCount = entry.songCount,
+                                                        imageUrl = entry.imageUrl
+                                                    )
+                                                )
+                                            } else {
+                                                onAlbumClick(
+                                                    JellyfinAlbum(
+                                                        id = entry.id,
+                                                        title = entry.title,
+                                                        artist = entry.subtitle,
+                                                        imageUrl = entry.imageUrl,
+                                                        isExplicit = entry.isExplicit
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                // 11. Second Decade Spotlight (Guaranteed different decade from section 8)
+                val secondDecade = secondDecadeSection
+                if (secondDecade != null && secondDecade.albums.isNotEmpty()) {
+                    item(key = "section_decade_2", contentType = "album_row") {
+                        Column(modifier = Modifier.padding(top = 26.dp)) {
+                            Text(
+                                text = secondDecade.decadeLabel,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight(900),
+                                color = colors.ink,
+                                modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
+                            )
+
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(secondDecade.albums, key = { "home_decade_2_${it.id}" }) { album ->
+                                    HomeSquareAlbumCard(
+                                        album = album,
+                                        onClick = { onAlbumClick(album) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Static Floating Circular ⋮ Button (stays pinned top-right while "Home" scrolls)
+        IconButton(
+            onClick = { showMoreMenu = !showMoreMenu },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 18.dp, end = 16.dp)
+                .size(36.dp)
+                .shadow(elevation = 4.dp, shape = CircleShape)
+                .clip(CircleShape)
+                .background(colors.surfaceCard)
+        ) {
+
+        Icon(
+                imageVector = Icons.Filled.MoreVert,
+                contentDescription = "More",
+                tint = colors.ink,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        // Translucent "More" Dropdown Menu (Settings / Account)
+
+        if (showMoreMenu) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { showMoreMenu = false }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 60.dp, end = 16.dp)
+                        .width(195.dp)
+                        .shadow(elevation = 16.dp, shape = RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.floatingBar)
+                        .border(
+                            width = 1.dp,
+                            color = colors.border,
+                            shape = RoundedCornerShape(18.dp)
+                        )
+                        .padding(vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Settings",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.ink,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showMoreMenu = false
+                                onSettingsClick()
+                            }
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !isSyncingLibrary) {
+                                showMoreMenu = false
+                                isSyncingLibrary = true
+                                Toast.makeText(context, "Syncing library with server…", Toast.LENGTH_SHORT).show()
+                                scope.launch {
+                                    LibrarySyncManager.syncRecentDelta()
+                                    // Reload Home sections with freshly synced data
+                                    topPicks = JellyfinManager.getHomeTopPicks(forceNetwork = true)
+                                    recommendedPlaylists = JellyfinManager.getRecommendedPlaylists()
+                                    val recent = JellyfinManager.getRecentlyPlayedAlbums()
+                                    recentlyPlayed = recent
+                                    stations = JellyfinManager.getStationsForYou()
+                                    moods = JellyfinManager.getMoodPlaylists()
+                                    newReleases = JellyfinManager.getNewReleasesForYou()
+                                    essentialGenreSection = JellyfinManager.getRandomHomeEssentialGenreSection()
+                                    isSyncingLibrary = false
+                                    Toast.makeText(context, "Library synced", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                    ) {
+                        Text(
+                            text = if (isSyncingLibrary) "Syncing…" else "Sync Library",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.ink
+                        )
+                        if (isSyncingLibrary) {
+                            CircularProgressIndicator(
+                                color = colors.ink,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Account",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.ink,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showMoreMenu = false
+                                onAccountClick()
+                            }
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                    )
+                }
+            }
+        }
+        // Full-Screen 2-Column Album Sub-Page (Recently Played / More Like)
+        if (activeGridTitle != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.background)
+                    .statusBarsPadding()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = activeGridTitle ?: "",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 48.dp)
+                    )
+                }
+
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = 170.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(activeGridAlbums.chunked(2)) { pair ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            pair.forEach { album ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    HomeSquareAlbumCard(
+                                        album = album,
+                                        fillWidth = true,
+                                        onClick = { onAlbumClick(album) }
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+@Composable
+private fun TopPickCard(
+    pick: JellyfinHomeTopPick,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+
+    // Extract the dominant bottom-region swatch using Palette so colors stay vibrant and accurate
+    var sampledColor by remember(pick.imageUrl) { mutableStateOf(Color(0xFF1C1C1E)) }
+
+    LaunchedEffect(pick.imageUrl) {
+        val url = pick.imageUrl ?: return@LaunchedEffect
+        val color = withContext(Dispatchers.Default) {
+            val loader = Coil.imageLoader(context)
+            val request = ImageRequest.Builder(context)
+                .data(url)
+                .allowHardware(false)
+                .size(160, 160)
+                .build()
+            val result = loader.execute(request)
+            if (result is SuccessResult) {
+                val bmp: Bitmap = result.drawable.toBitmap()
+                val w = bmp.width
+                val h = bmp.height
+                if (w > 0 && h > 0) {
+                    val regionTop = (h * 0.68f).toInt().coerceIn(0, h - 1)
+                    val palette = androidx.palette.graphics.Palette.from(bmp)
+                        .setRegion(0, regionTop, w, h)
+                        .maximumColorCount(16)
+                        .generate()
+
+                    val swatch = palette.dominantSwatch
+                        ?: palette.vibrantSwatch
+                        ?: palette.mutedSwatch
+                        ?: palette.darkVibrantSwatch
+                        ?: palette.darkMutedSwatch
+                        ?: androidx.palette.graphics.Palette.from(bmp).maximumColorCount(16).generate().dominantSwatch
+
+                    if (swatch != null) {
+                        return@withContext Color(swatch.rgb)
+                    }
+                }
+            }
+            null
+        }
+        if (color != null) sampledColor = color
+    }
+
+    // Decide crisp light vs dark text depending on background brightness
+    val luminance = (0.299f * sampledColor.red + 0.587f * sampledColor.green + 0.114f * sampledColor.blue)
+    val isLightBg = luminance > 0.72f
+    val primaryText = if (isLightBg) Color.Black else Color.White
+    val secondaryText = if (isLightBg) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.82f)
+
+    Box(
+        modifier = Modifier
+            .width(265.dp)
+            .height(345.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(sampledColor)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
+    ) {
+        // 1. Full uncropped 1:1 square cover pinned to the top
+        if (pick.imageUrl != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .align(Alignment.TopCenter)
+            ) {
+                StaticOriginalImage(
+                    imageUrl = pick.imageUrl,
+                    contentDescription = pick.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                // Smooth bottom fade into the sampled card color
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    sampledColor.copy(alpha = 0f),
+                                    sampledColor
+                                )
+                            )
+                        )
+                )
+            }
+        }
+
+        // 2. Bottom text block ("Recently Added" / subtitle + Bold Title + Overview)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 16.dp)
+        ) {
+            Text(
+                text = pick.subtitle.ifBlank { "Recently Added" },
+                fontSize = 13.sp,
+                fontWeight = FontWeight(900),
+                color = secondaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = pick.title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = primaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            if (pick.overview.isNotBlank()) {
+                Text(
+                    text = pick.overview,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    color = secondaryText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp)
+                )
+            }
+        }
+    }
+}
+@Composable
+private fun HomeSquareAlbumCard(
+    album: JellyfinAlbum,
+    fillWidth: Boolean = false,
+    onClick: () -> Unit
+) {
+    val colors = AppTheme.colors
+    val haptic = LocalHapticFeedback.current
+    Column(
+        modifier = Modifier
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(180.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    AlbumMenuManager.open(album)
+                }
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.surfaceCard)
+        ) {
+            if (album.imageUrl != null) {
+                StaticOriginalImage(
+                    imageUrl = album.imageUrl,
+                    contentDescription = album.title,
+                    contentScale = ContentScale.Crop,
+                    maxSizePx = 400,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(top = 6.dp)
+        ) {
+            Text(
+                text = album.title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (album.isExplicit) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .padding(start = 5.dp)
+                        .size(14.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(colors.ink)
+                ) {
+                    Text("E", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = colors.background)
+                }
+            }
+        }
+        Text(
+            text = album.artist,
+            fontSize = 13.sp,
+            color = colors.softInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+@Composable
+private fun StationForYouCard(
+    station: JellyfinPlaylist,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val colors = AppTheme.colors
+    val haptic = LocalHapticFeedback.current
+    Column(
+        modifier = Modifier
+            .width(180.dp)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surfaceCard)
+        ) {
+            if (station.imageUrl != null) {
+                StaticOriginalImage(
+                    imageUrl = station.imageUrl,
+                    contentDescription = station.title,
+                    contentScale = ContentScale.Crop,
+                    maxSizePx = 400,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        Text(
+            text = station.title,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+        Text(
+            text = "Radio Station",
+            fontSize = 13.sp,
+            color = colors.softInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun HomeGenreMixedCard(
+    item: JellyfinHomeGenreItem,
+    onClick: () -> Unit
+) {
+    val colors = AppTheme.colors
+    val haptic = LocalHapticFeedback.current
+    Column(
+        modifier = Modifier
+            .width(180.dp)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (item.isPlaylist) {
+                        PlaylistMenuManager.open(
+                            JellyfinPlaylist(
+                                id = item.id,
+                                title = item.title,
+                                songCount = item.songCount,
+                                imageUrl = item.imageUrl
+                            )
+                        )
+                    } else {
+                        AlbumMenuManager.open(
+                            JellyfinAlbum(
+                                id = item.id,
+                                title = item.title,
+                                artist = item.subtitle,
+                                imageUrl = item.imageUrl,
+                                isExplicit = item.isExplicit
+                            )
+                        )
+                    }
+                }
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.surfaceCard)
+        ) {
+            if (item.imageUrl != null) {
+                StaticOriginalImage(
+                    imageUrl = item.imageUrl,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    maxSizePx = 400,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(top = 6.dp)
+        ) {
+            Text(
+                text = item.title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (item.isExplicit) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .padding(start = 5.dp)
+                        .size(14.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color.Gray.copy(alpha = 0.7f))
+                ) {
+                    Text("E", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            }
+        }
+        Text(
+            text = item.subtitle,
+            fontSize = 13.sp,
+            color = colors.softInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun HomeMoreLikeRow(
+    section: JellyfinMoreLikeSection,
+    onSeedClick: () -> Unit,
+    onHeaderClick: () -> Unit,
+    onAlbumClick: (JellyfinAlbum) -> Unit
+) {
+    val colors = AppTheme.colors
+    Column(modifier = Modifier.padding(top = 28.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onHeaderClick() }
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceCard)
+                    .clickable { onSeedClick() }
+            ) {
+                if (section.seedAlbum.imageUrl != null) {
+                    StaticOriginalImage(
+                        imageUrl = section.seedAlbum.imageUrl,
+                        contentDescription = section.seedAlbum.title,
+                        contentScale = ContentScale.Crop,
+                        maxSizePx = 150,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp)
+            ) {
+                Text(
+                    text = "More Like",
+                    fontSize = 13.sp,
+                    color = colors.softInk
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = section.seedAlbum.title,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "See all similar albums",
+                        tint = colors.softInk
+                    )
+                }
+            }
+        }
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(top = 10.dp)
+        ) {
+            items(section.similarAlbums, key = { "more_like_2_${it.id}" }) { album ->
+                HomeSquareAlbumCard(
+                    album = album,
+                    onClick = { onAlbumClick(album) }
+                )
+            }
+        }
+    }
+}

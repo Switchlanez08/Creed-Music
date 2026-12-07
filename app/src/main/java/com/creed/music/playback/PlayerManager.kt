@@ -1,0 +1,1035 @@
+package com.creed.music
+
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.widget.Toast
+import androidx.annotation.OptIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import coil.Coil
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.UUID
+
+enum class RepeatMode {
+    OFF,
+    ALL,
+    ONE
+}
+
+@OptIn(UnstableApi::class)
+object PlayerManager {
+    private var appContext: Context? = null
+    private var audioCache: SimpleCache? = null
+    private var activeCacheLimitMb: Int = -1
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    var exoPlayer: ExoPlayer? = null
+        private set
+
+    private var sessionController: MediaController? = null
+
+    // Secondary player used for overlapping audio crossfades
+    private var incomingPlayer: ExoPlayer? = null
+    private var isCrossfading = false
+    private var crossfadeTargetIndex = -1
+    private var crossfadeFromAutoplay = false
+    private var monitorJob: Job? = null
+
+    // Sound Check (ReplayGain / LUFS volume normalization)
+    private var currentSoundCheckGain: Float = 1.0f
+    private var incomingSoundCheckGain: Float = 1.0f
+    private var activePlaySessionId: String = UUID.randomUUID().toString()
+    private var reportedTrackId: UUID? = null
+    private var progressReportJob: Job? = null
+
+    private fun startProgressReporter() {
+        if (progressReportJob?.isActive == true) return
+        progressReportJob = scope.launch {
+            var tick = 0
+            while (isActive) {
+                delay(10_000L)
+                tick++
+                val track = currentTrack ?: continue
+                val player = exoPlayer ?: continue
+                if (reportedTrackId != track.id) continue
+                if (player.isPlaying) {
+                    JellyfinManager.reportPlaybackProgress(
+                        itemId = track.id,
+                        playSessionId = activePlaySessionId,
+                        positionMs = player.currentPosition.coerceAtLeast(0L),
+                        isPaused = false,
+                        eventName = "timeupdate"
+                    )
+                } else if (tick % 3 == 0) {
+                    // Keep-alive while paused (every ~30s) so Jellyfin doesn't
+                    // end the session for inactivity and send a bogus stop.
+                    JellyfinManager.reportPlaybackProgress(
+                        itemId = track.id,
+                        playSessionId = activePlaySessionId,
+                        positionMs = player.currentPosition.coerceAtLeast(0L),
+                        isPaused = true,
+                        eventName = "timeupdate"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun notifyTrackStarted(
+        track: PlayingTrack,
+        positionMs: Long = 0L,
+        completedPrevious: Boolean = false,
+        previousPositionMs: Long? = null
+    ) {
+        val prevId = reportedTrackId
+        val prevSession = activePlaySessionId
+        val livePos = exoPlayer?.currentPosition?.takeIf { it > 0L } ?: currentPositionMs
+        val prevPos = previousPositionMs
+            ?: if (completedPrevious && durationMs > 0L) durationMs
+            else if (completedPrevious) (exoPlayer?.duration?.takeIf { it > 0L } ?: livePos)
+            else livePos
+
+        if (prevId != null && prevId != track.id) {
+            scope.launch {
+                JellyfinManager.reportPlaybackStopped(prevId, prevSession, prevPos)
+            }
+        }
+
+        val newSession = UUID.randomUUID().toString()
+        activePlaySessionId = newSession
+        reportedTrackId = track.id
+        scope.launch {
+            JellyfinManager.reportPlaybackStart(
+                itemId = track.id,
+                playSessionId = newSession,
+                positionMs = positionMs,
+                isPaused = false
+            )
+        }
+    }
+
+    private fun notifyTrackStopped(finalPositionMs: Long = currentPositionMs) {
+        val prevId = reportedTrackId ?: return
+        val prevSession = activePlaySessionId
+        reportedTrackId = null
+        scope.launch {
+            JellyfinManager.reportPlaybackStopped(prevId, prevSession, finalPositionMs)
+        }
+    }
+
+    private fun effectiveGain(rawGain: Float): Float {
+        return if (AppSettingsManager.soundCheckEnabled) rawGain else 1.0f
+    }
+
+    fun applySoundCheckSetting() {
+        if (!isCrossfading) {
+            exoPlayer?.volume = effectiveGain(currentSoundCheckGain)
+        }
+    }
+
+    private fun fetchAndApplySoundCheck(trackId: UUID, isIncoming: Boolean) {
+        scope.launch {
+            val gain = JellyfinManager.getTrackNormalizationMultiplier(trackId)
+            if (isIncoming) {
+                if (isCrossfading) {
+                    incomingSoundCheckGain = gain
+                }
+            } else if (currentTrack?.id == trackId) {
+                currentSoundCheckGain = gain
+                if (!isCrossfading) {
+                    exoPlayer?.volume = effectiveGain(gain)
+                }
+            }
+        }
+    }
+
+    var currentTrack by mutableStateOf<PlayingTrack?>(null)
+        private set
+    var isPlaying by mutableStateOf(false)
+        private set
+    var currentPositionMs by mutableLongStateOf(0L)
+        private set
+    var durationMs by mutableLongStateOf(0L)
+        private set
+    var queue by mutableStateOf<List<PlayingTrack>>(emptyList())
+        private set
+    var currentIndex by mutableIntStateOf(0)
+        private set
+
+    var isShuffleEnabled by mutableStateOf(false)
+        private set
+    var repeatMode by mutableStateOf(RepeatMode.OFF)
+        private set
+    var isAutoplayEnabled by mutableStateOf(true)
+        private set
+    var autoplayQueue by mutableStateOf<List<PlayingTrack>>(emptyList())
+        private set
+
+    private var autoplayFetchJob: Job? = null
+    private var lastAutoplaySeedId: UUID? = null
+
+    fun toggleShuffle() {
+        isShuffleEnabled = !isShuffleEnabled
+        if (isShuffleEnabled && queue.size > 1) {
+            val current = queue.getOrNull(currentIndex)
+            val rest = queue.filterIndexed { idx, _ -> idx != currentIndex }.shuffled()
+            if (current != null) {
+                queue = listOf(current) + rest
+                currentIndex = 0
+            }
+        }
+        PlaybackService.refreshCustomLayout()
+    }
+
+    fun cycleRepeatMode() {
+        repeatMode = when (repeatMode) {
+            RepeatMode.OFF -> RepeatMode.ALL
+            RepeatMode.ALL -> RepeatMode.ONE
+            RepeatMode.ONE -> RepeatMode.OFF
+        }
+        if (repeatMode == RepeatMode.ONE && isCrossfading) {
+            cancelActiveCrossfade()
+        }
+        PlaybackService.refreshCustomLayout()
+    }
+
+    fun toggleAutoplay() {
+        isAutoplayEnabled = !isAutoplayEnabled
+        if (isAutoplayEnabled) {
+            val seed = queue.lastOrNull()?.id ?: currentTrack?.id
+            if (seed != null) refreshAutoplayQueue(seed, force = true)
+        } else {
+            autoplayFetchJob?.cancel()
+            autoplayQueue = emptyList()
+            lastAutoplaySeedId = null
+        }
+    }
+
+    private fun refreshAutoplayQueue(seedId: UUID, force: Boolean = false) {
+        if (!isAutoplayEnabled) return
+        if (!force && lastAutoplaySeedId == seedId && autoplayQueue.isNotEmpty()) return
+        lastAutoplaySeedId = seedId
+        autoplayFetchJob?.cancel()
+        autoplayFetchJob = scope.launch {
+            val existingIds = queue.map { it.id }.toSet()
+            val tracks = JellyfinManager.getInstantMixTracks(seedId)
+                .filterNot { it.id in existingIds }
+            if (isAutoplayEnabled && lastAutoplaySeedId == seedId) {
+                autoplayQueue = tracks
+            }
+        }
+    }
+
+    fun playFromAutoplay(index: Int) {
+        if (index !in autoplayQueue.indices) return
+        val picked = autoplayQueue[index]
+        val remainingAutoplay = autoplayQueue.drop(index + 1)
+        autoplayQueue = remainingAutoplay
+        lastAutoplaySeedId = picked.id
+        val updatedQueue = queue + picked
+        playTracks(updatedQueue, updatedQueue.lastIndex)
+        if (remainingAutoplay.size < 5) {
+            refreshAutoplayQueue(picked.id, force = true)
+        }
+    }
+
+    fun toggleCurrentTrackFavorite() {
+        val track = currentTrack ?: return
+        scope.launch {
+            JellyfinManager.toggleTrackFavorite(track.id)
+            PlaybackService.refreshCustomLayout()
+        }
+    }
+
+    fun init(context: Context) {
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        NowPlayingHistory.init(appCtx)
+        AppSettingsManager.init(appCtx)
+
+        val desiredMb = AppSettingsManager.playbackCacheMb
+        if (exoPlayer == null || activeCacheLimitMb != desiredMb) {
+            buildOrRebuildPlayer(appCtx, desiredMb)
+        }
+        startCrossfadeMonitor()
+        startProgressReporter()
+        connectMediaController(appCtx)
+    }
+
+    private fun connectMediaController(appCtx: Context) {
+        if (sessionController != null) return
+        runCatching {
+            val token = SessionToken(appCtx, ComponentName(appCtx, PlaybackService::class.java))
+            val future = MediaController.Builder(appCtx, token).buildAsync()
+            future.addListener(
+                {
+                    runCatching { sessionController = future.get() }
+                },
+                ContextCompat.getMainExecutor(appCtx)
+            )
+        }
+    }
+
+    fun reconfigurePlaybackCache(context: Context) {
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        val desiredMb = AppSettingsManager.playbackCacheMb
+        if (activeCacheLimitMb == desiredMb && exoPlayer != null) return
+
+        val wasPlaying = isPlaying
+        val savedQueue = queue
+        val savedIndex = currentIndex
+        val savedPositionMs = currentPositionMs
+
+        buildOrRebuildPlayer(appCtx, desiredMb)
+
+        if (savedQueue.isNotEmpty() && savedIndex in savedQueue.indices) {
+            val track = savedQueue[savedIndex]
+            val mediaUri = resolveTrackUri(track)
+            if (mediaUri != null) {
+                exoPlayer?.apply {
+                    setMediaItem(buildMediaItem(track, mediaUri))
+                    prepare()
+                    if (savedPositionMs > 0L) seekTo(savedPositionMs)
+                    playWhenReady = wasPlaying
+                }
+                updateLockScreenArtwork(track)
+            }
+        }
+    }
+
+    private fun createCacheOrHttpMediaSourceFactory(appCtx: Context, cacheLimitMb: Int): DefaultMediaSourceFactory {
+        val authHeaders = buildMap {
+            JellyfinManager.api?.accessToken?.let { token ->
+                val deviceName = android.os.Build.MODEL
+                val deviceId = "creed-music-${deviceName.replace(" ", "-")}"
+                val mbAuth = """MediaBrowser Client="Creed Music", Device="$deviceName", DeviceId="$deviceId", Version="1.0.0", Token="$token""""
+                put("X-Emby-Token", token)
+                put("X-Emby-Authorization", mbAuth)
+                put("Authorization", mbAuth)
+            }
+        }
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(15_000)
+            .setDefaultRequestProperties(authHeaders + ("Icy-MetaData" to "1"))
+
+        val upstreamFactory = DefaultDataSource.Factory(appCtx, httpFactory)
+
+        return if (cacheLimitMb > 0) {
+            val cacheDir = File(appCtx.cacheDir, "playback_audio_cache")
+            val maxBytes = cacheLimitMb.toLong() * 1024L * 1024L
+            val cache = audioCache ?: runCatching {
+                SimpleCache(
+                    cacheDir,
+                    LeastRecentlyUsedCacheEvictor(maxBytes),
+                    StandaloneDatabaseProvider(appCtx)
+                ).also { audioCache = it }
+            }.getOrNull()
+
+            if (cache != null) {
+                val cacheDataSourceFactory = CacheDataSource.Factory()
+                    .setCache(cache)
+                    .setUpstreamDataSourceFactory(upstreamFactory)
+                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
+                val uncachedHttpFactory = DefaultDataSource.Factory(
+                    appCtx,
+                    DefaultHttpDataSource.Factory()
+                        .setAllowCrossProtocolRedirects(true)
+                        .setConnectTimeoutMs(15_000)
+                        .setReadTimeoutMs(15_000)
+                        .setDefaultRequestProperties(mapOf("Icy-MetaData" to "1"))
+                )
+
+
+                val routingFactory = androidx.media3.datasource.DataSource.Factory {
+                    if (currentTrack?.albumTitle.equals("Radio", ignoreCase = true)) {
+                        uncachedHttpFactory.createDataSource()
+                    } else {
+                        cacheDataSourceFactory.createDataSource()
+                    }
+                }
+
+                DefaultMediaSourceFactory(routingFactory)
+            } else {
+                DefaultMediaSourceFactory(upstreamFactory)
+            }
+        } else {
+            DefaultMediaSourceFactory(upstreamFactory)
+        }
+    }
+    private fun buildSingleExoPlayer(appCtx: Context, cacheLimitMb: Int, attachMainListeners: Boolean): ExoPlayer {
+        val mediaSourceFactory = createCacheOrHttpMediaSourceFactory(appCtx, cacheLimitMb)
+        val renderersFactory = DefaultRenderersFactory(appCtx).apply {
+            setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        }
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                30_000,
+                120_000,
+                1_500,
+                3_000
+            )
+            .setBackBuffer(
+                600_000,
+                true
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+        return ExoPlayer.Builder(appCtx, renderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .setAudioAttributes(audioAttributes, attachMainListeners)
+            .setLoadControl(loadControl)
+            .setHandleAudioBecomingNoisy(attachMainListeners)
+            .build().apply {
+                if (attachMainListeners) {
+                    attachPrimaryListeners(this)
+                }
+            }
+    }
+    private var activeRadioStationName: String? = null
+
+    private val primaryPlayerListener = object : Player.Listener {
+        private fun applyLiveRadioTitle(rawTitle: String) {
+            val track = currentTrack ?: return
+            if (!track.albumTitle.equals("Radio", ignoreCase = true)) return
+
+            val clean = rawTitle.trim()
+            if (clean.isEmpty()) return
+
+            val stationName = activeRadioStationName ?: track.title
+            if (clean.equals(stationName, ignoreCase = true)) return
+
+            val parts = clean.split(" - ", limit = 2)
+            val parsedArtist = if (parts.size == 2) parts[0].trim() else stationName
+            val parsedSong = if (parts.size == 2) parts[1].trim() else clean
+
+            if (parsedSong.isNotEmpty() && (parsedSong != track.title || parsedArtist != track.artist)) {
+                currentTrack = track.copy(
+                    title = parsedSong,
+                    artist = parsedArtist
+                )
+                PlaybackService.refreshCustomLayout()
+            }
+        }
+
+        override fun onMetadata(metadata: androidx.media3.common.Metadata) {
+            for (i in 0 until metadata.length()) {
+                val entry = metadata.get(i)
+                if (entry is androidx.media3.extractor.metadata.icy.IcyInfo) {
+                    entry.title?.let { applyLiveRadioTitle(it) }
+                }
+            }
+        }
+
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            mediaMetadata.title?.toString()?.let { applyLiveRadioTitle(it) }
+        }
+
+
+        override fun onIsPlayingChanged(playing: Boolean) {
+            PlayerManager.isPlaying = playing
+            val track = currentTrack ?: return
+            val pos = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: currentPositionMs
+            if (reportedTrackId == track.id) {
+                scope.launch {
+                    JellyfinManager.reportPlaybackProgress(
+                        itemId = track.id,
+                        playSessionId = activePlaySessionId,
+                        positionMs = pos,
+                        isPaused = !playing,
+                        eventName = if (playing) "unpause" else "pause"
+                    )
+                }
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val player = exoPlayer ?: return
+            if (playbackState == Player.STATE_READY) {
+                durationMs = player.duration.coerceAtLeast(0L)
+            } else if (playbackState == Player.STATE_ENDED) {
+                if (isCrossfading && incomingPlayer != null) {
+                    completeCrossfadePromotion()
+                } else {
+                    handleTrackEnded()
+                }
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            android.util.Log.e("PlayerManager", "Playback error: ${error.message}", error)
+            val player = exoPlayer ?: return
+            val failedTrack = currentTrack
+            if (failedTrack != null && DownloadManager.isDownloaded(failedTrack.id)) {
+                DownloadManager.deleteDownload(failedTrack.id)
+                val streamUrl = resolveStreamUrl(failedTrack)
+                if (streamUrl != null) {
+                    player.stop()
+                    player.clearMediaItems()
+                    player.setMediaItem(buildMediaItem(failedTrack, Uri.parse(streamUrl)))
+                    player.prepare()
+                    player.play()
+                }
+            }
+        }
+    }
+    private fun handleTrackEnded() {
+        if (repeatMode == RepeatMode.ONE) {
+            val player = exoPlayer ?: return
+            val track = currentTrack
+            if (track != null) {
+                notifyTrackStopped(durationMs)
+                notifyTrackStarted(track, 0L)
+            }
+            player.seekTo(0L)
+            currentPositionMs = 0L
+            player.play()
+            return
+        }
+        skipNext(fromAutoAdvance = true)
+    }
+    private fun attachPrimaryListeners(player: ExoPlayer) {
+        player.removeListener(primaryPlayerListener)
+        player.addListener(primaryPlayerListener)
+    }
+    private fun buildMediaItem(track: PlayingTrack, uri: Uri): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(formatArtistString(track.artist))
+            .setAlbumTitle(track.albumTitle)
+            .apply {
+                track.imageUrl?.let { setArtworkUri(Uri.parse(it)) }
+            }
+            .build()
+        val isHls = uri.toString().contains("TranscodingProtocol=hls", ignoreCase = true)
+        return MediaItem.Builder()
+            .setUri(uri)
+            .setMediaId(track.id.toString())
+            .apply {
+                if (isHls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+            }
+            .setMediaMetadata(metadata)
+            .build()
+    }
+    private fun updateLockScreenArtwork(track: PlayingTrack) {
+        val ctx = appContext ?: return
+        val url = track.imageUrl ?: return
+        scope.launch(Dispatchers.IO) {
+            val loader = Coil.imageLoader(ctx)
+            val request = ImageRequest.Builder(ctx)
+                .data(url)
+                .size(512, 512)
+                .allowHardware(false)
+                .build()
+            val result = loader.execute(request)
+            if (result is SuccessResult) {
+                val bmp = result.drawable.toBitmap()
+                val stream = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 90, stream)
+                val bytes = stream.toByteArray()
+                withContext(Dispatchers.Main.immediate) {
+                    val player = exoPlayer ?: return@withContext
+                    if (currentTrack?.id != track.id || player.mediaItemCount == 0) return@withContext
+                    val currentItem = player.getMediaItemAt(0)
+                    val updatedMeta = currentItem.mediaMetadata.buildUpon()
+                        .setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                        .build()
+                    player.replaceMediaItem(
+                        0,
+                        currentItem.buildUpon().setMediaMetadata(updatedMeta).build()
+                    )
+                }
+            }
+        }
+    }
+    private fun buildOrRebuildPlayer(appCtx: Context, cacheLimitMb: Int) {
+        cancelActiveCrossfade()
+        exoPlayer?.release()
+        exoPlayer = null
+        runCatching { audioCache?.release() }
+        audioCache = null
+        activeCacheLimitMb = cacheLimitMb
+        val cacheDir = File(appCtx.cacheDir, "playback_audio_cache")
+        if (cacheLimitMb <= 0) {
+            runCatching { cacheDir.deleteRecursively() }
+        }
+        exoPlayer = buildSingleExoPlayer(appCtx, cacheLimitMb, attachMainListeners = true)
+        exoPlayer?.let { PlaybackService.updateSessionPlayer(it) }
+    }
+    /* ─────────────────────────── Crossfade Engine ─────────────────────────── */
+    private fun resolveCrossfadeDurationMs(current: PlayingTrack, next: PlayingTrack): Long {
+        if (current.isVideo || next.isVideo) return 0L
+        if (current.albumTitle.equals("Radio", ignoreCase = true) || next.albumTitle.equals("Radio", ignoreCase = true)) return 0L
+        return when (AppSettingsManager.crossfadeMode) {
+            CrossfadeMode.OFF -> 0L
+            CrossfadeMode.MANUAL -> (AppSettingsManager.crossfadeManualSeconds.coerceIn(1, 12)) * 1000L
+            CrossfadeMode.AUTOMATIC -> {
+                val sameAlbum = !current.albumTitle.isNullOrBlank() &&
+                        current.albumTitle.equals(next.albumTitle, ignoreCase = true)
+                if (sameAlbum) 0L else 4_000L
+            }
+        }
+    }
+    private fun startCrossfadeMonitor() {
+        if (monitorJob?.isActive == true) return
+        monitorJob = scope.launch {
+            while (isActive) {
+                delay(100L)
+                tickCrossfade()
+            }
+        }
+    }
+    private fun resolveNextCandidate(): Pair<Int, PlayingTrack>? {
+        if (queue.isEmpty() || repeatMode == RepeatMode.ONE) return null
+        return when {
+            currentIndex + 1 < queue.size -> (currentIndex + 1) to queue[currentIndex + 1]
+            repeatMode == RepeatMode.ALL -> 0 to queue[0]
+            isAutoplayEnabled && autoplayQueue.isNotEmpty() -> -1 to autoplayQueue.first()
+            else -> null
+        }
+    }
+    private fun tickCrossfade() {
+        val outgoing = exoPlayer ?: return
+        if (!outgoing.isPlaying || queue.isEmpty()) return
+        val dur = outgoing.duration
+        val pos = outgoing.currentPosition
+        if (dur <= 0L || pos < 0L) return
+        val currTrack = queue.getOrNull(currentIndex) ?: return
+        val candidate = resolveNextCandidate() ?: run {
+            if (isCrossfading) cancelActiveCrossfade()
+            return
+        }
+        val (nextIdx, nextTrack) = candidate
+        val fadeMs = resolveCrossfadeDurationMs(currTrack, nextTrack)
+        if (fadeMs <= 0L) {
+            if (isCrossfading) cancelActiveCrossfade()
+            return
+        }
+        val remainingMs = dur - pos
+        if (!isCrossfading && remainingMs in 300L..fadeMs && dur > fadeMs + 2_000L) {
+            beginCrossfade(nextIdx, nextTrack, fromAutoplay = (nextIdx == -1))
+        }
+        if (isCrossfading) {
+            val incoming = incomingPlayer ?: return
+            val progress = (1f - (remainingMs.toFloat() / fadeMs.toFloat())).coerceIn(0f, 1f)
+            outgoing.volume = ((1f - progress) * effectiveGain(currentSoundCheckGain)).coerceIn(0f, 1f)
+            incoming.volume = (progress * effectiveGain(incomingSoundCheckGain)).coerceIn(0f, 1f)
+            if (remainingMs <= 120L) {
+                completeCrossfadePromotion()
+            }
+        }
+    }
+    private fun beginCrossfade(nextIdx: Int, nextTrack: PlayingTrack, fromAutoplay: Boolean) {
+        val appCtx = appContext ?: return
+        if (DownloadManager.getLocalFile(nextTrack.id) == null &&
+            !AppSettingsManager.isStreamingAllowed(appCtx)
+        ) {
+            return
+        }
+        val nextUri = resolveTrackUri(nextTrack) ?: return
+        cancelActiveCrossfade()
+        isCrossfading = true
+        crossfadeTargetIndex = nextIdx
+        crossfadeFromAutoplay = fromAutoplay
+        incomingSoundCheckGain = 1.0f
+        fetchAndApplySoundCheck(nextTrack.id, isIncoming = true)
+        val secondary = buildSingleExoPlayer(appCtx, activeCacheLimitMb, attachMainListeners = false).apply {
+            volume = 0f
+            setMediaItem(buildMediaItem(nextTrack, nextUri))
+            prepare()
+            play()
+        }
+        incomingPlayer = secondary
+    }
+    private fun completeCrossfadePromotion() {
+        val oldPrimary = exoPlayer
+        val promoted = incomingPlayer ?: return
+        // Capture the finished track's length BEFORE exoPlayer is swapped,
+        // otherwise Jellyfin gets the new player's position (~0s) as the stop position.
+        val finishedMs = oldPrimary?.duration?.takeIf { it > 0L }
+            ?: durationMs.takeIf { it > 0L }
+            ?: oldPrimary?.currentPosition?.coerceAtLeast(0L)
+            ?: 0L
+        val newIndex = crossfadeTargetIndex
+        val wasFromAutoplay = crossfadeFromAutoplay
+        isCrossfading = false
+        incomingPlayer = null
+        crossfadeTargetIndex = -1
+        crossfadeFromAutoplay = false
+        currentSoundCheckGain = incomingSoundCheckGain
+        incomingSoundCheckGain = 1.0f
+        promoted.volume = effectiveGain(currentSoundCheckGain)
+        oldPrimary?.removeListener(primaryPlayerListener)
+        attachPrimaryListeners(promoted)
+        exoPlayer = promoted
+        PlaybackService.updateSessionPlayer(promoted)
+        if (wasFromAutoplay && autoplayQueue.isNotEmpty()) {
+            val nextAuto = autoplayQueue.first()
+            autoplayQueue = autoplayQueue.drop(1)
+            val updatedQueue = queue + nextAuto
+            val nextIdx = updatedQueue.lastIndex
+            queue = updatedQueue
+            currentIndex = nextIdx
+            currentTrack?.let { prev ->
+                if (prev.id != nextAuto.id) {
+                    NowPlayingHistory.record(
+                        NowPlayingListItem(
+                            id = prev.id.toString(),
+                            title = prev.title,
+                            artist = prev.artist,
+                            imageUrl = prev.imageUrl,
+                            isExplicit = prev.isExplicit
+                        )
+                    )
+                }
+            }
+            currentTrack = nextAuto
+            notifyTrackStarted(nextAuto, 0L, completedPrevious = true, previousPositionMs = finishedMs)
+            currentPositionMs = promoted.currentPosition.coerceAtLeast(0L)
+            durationMs = promoted.duration.coerceAtLeast(0L)
+            if (autoplayQueue.size < 5) refreshAutoplayQueue(nextAuto.id, force = true)
+            prewarmUpcomingCover(updatedQueue, nextIdx)
+            updateLockScreenArtwork(nextAuto)
+            PlaybackService.refreshCustomLayout()
+        }else if (newIndex in queue.indices) {
+            val nextQueueTrack = queue[newIndex]
+            currentTrack?.let { prev ->
+                if (prev.id != nextQueueTrack.id) {
+                    NowPlayingHistory.record(
+                        NowPlayingListItem(
+                            id = prev.id.toString(),
+                            title = prev.title,
+                            artist = prev.artist,
+                            imageUrl = prev.imageUrl,
+                            isExplicit = prev.isExplicit
+                        )
+                    )
+                }
+            }
+            currentIndex = newIndex
+            currentTrack = nextQueueTrack
+            notifyTrackStarted(nextQueueTrack, 0L, completedPrevious = true, previousPositionMs = finishedMs)
+            currentPositionMs = promoted.currentPosition.coerceAtLeast(0L)
+            durationMs = promoted.duration.coerceAtLeast(0L)
+            prewarmUpcomingCover(queue, newIndex)
+            updateLockScreenArtwork(queue[newIndex])
+            PlaybackService.refreshCustomLayout()
+        }
+        oldPrimary?.stop()
+        oldPrimary?.release()
+    }
+    private fun cancelActiveCrossfade() {
+        isCrossfading = false
+        crossfadeTargetIndex = -1
+        crossfadeFromAutoplay = false
+        incomingPlayer?.stop()
+        incomingPlayer?.release()
+        incomingPlayer = null
+        incomingSoundCheckGain = 1.0f
+        exoPlayer?.volume = effectiveGain(currentSoundCheckGain)
+    }
+    /* ─────────────────────────── Playback Controls ─────────────────────────── */
+    private fun resolveStreamUrl(track: PlayingTrack): String? {
+        return when {
+            track.isVideo -> JellyfinManager.getMusicVideoStreamUrl(track.id)
+            track.albumTitle.equals("Radio", ignoreCase = true) -> JellyfinManager.getRadioStreamUrl(track.id)
+            else -> JellyfinManager.getDirectStreamUrl(track.id)
+        }
+    }
+    private fun resolveTrackUri(track: PlayingTrack): Uri? {
+        val localFile = DownloadManager.getLocalFile(track.id)
+        if (localFile != null) {
+            return Uri.fromFile(localFile)
+        }
+        if (!AppSettingsManager.isStreamingAllowed(appContext)) {
+            appContext?.let { ctx ->
+                Toast.makeText(
+                    ctx,
+                    "Mobile Data Streaming is turned off in Settings",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            return null
+        }
+        return resolveStreamUrl(track)?.let { Uri.parse(it) }
+    }
+    private fun prewarmUpcomingCover(tracks: List<PlayingTrack>, index: Int) {
+        val ctx = appContext ?: return
+        tracks.getOrNull(index)?.imageUrl?.let { AnimatedCoverManager.prewarm(ctx, it) }
+        if (tracks.size > 1) {
+            val nextIdx = (index + 1) % tracks.size
+            tracks.getOrNull(nextIdx)?.imageUrl?.let { AnimatedCoverManager.prewarm(ctx, it) }
+        } else if (isAutoplayEnabled && autoplayQueue.isNotEmpty()) {
+            autoplayQueue.first().imageUrl?.let { AnimatedCoverManager.prewarm(ctx, it) }
+        }
+    }
+    fun playTracks(tracks: List<PlayingTrack>, startIndex: Int = 0, completedPrevious: Boolean = false) {
+        val player = exoPlayer ?: return
+        if (tracks.isEmpty() || startIndex !in tracks.indices) return
+        val track = tracks[startIndex]
+        cancelActiveCrossfade()
+        queue = tracks
+        currentIndex = startIndex
+        currentTrack?.let { prev ->
+            if (prev.id != track.id) {
+                NowPlayingHistory.record(
+                    NowPlayingListItem(
+                        id = prev.id.toString(),
+                        title = prev.title,
+                        artist = prev.artist,
+                        imageUrl = prev.imageUrl,
+                        isExplicit = prev.isExplicit
+                    )
+                )
+            }
+        }
+        notifyTrackStarted(track, 0L, completedPrevious = completedPrevious)
+        activeRadioStationName = if (track.albumTitle.equals("Radio", ignoreCase = true)) track.title else null
+        val localDownloadedFile = DownloadManager.getLocalFile(track.id)
+        val effectiveTrack = if (localDownloadedFile != null &&
+            localDownloadedFile.extension.lowercase() in listOf("mp3", "ogg", "opus")
+        ) {
+            track.copy(
+                isLossless = false,
+                losslessLabel = "High Quality"
+            )
+        } else {
+            track
+        }
+        currentTrack = effectiveTrack
+        currentPositionMs = 0L
+        durationMs = 0L
+
+        if (isAutoplayEnabled) {
+            val seedId = tracks.lastOrNull()?.id ?: track.id
+            refreshAutoplayQueue(seedId)
+        }
+        prewarmUpcomingCover(tracks, startIndex)
+        if (PcCastManager.isConnected) {
+            PcCastManager.sendFullState(startPositionMs = 0L, autoPlay = true)
+            updateLockScreenArtwork(track)
+            PlaybackService.refreshCustomLayout()
+            return
+        }
+        appContext?.let { connectMediaController(it) }
+        currentSoundCheckGain = 1.0f
+        player.volume = effectiveGain(currentSoundCheckGain)
+
+        if (track.albumTitle.equals("Radio", ignoreCase = true)) {
+            if (!AppSettingsManager.isStreamingAllowed(appContext)) {
+                appContext?.let { ctx ->
+                    Toast.makeText(
+                        ctx,
+                        "Mobile Data Streaming is turned off in Settings",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                return
+            }
+            scope.launch {
+                val directUrl = JellyfinManager.resolveDirectRadioUrl(track.id) ?: return@launch
+                if (currentTrack?.id != track.id) return@launch
+                player.stop()
+                player.clearMediaItems()
+                player.setMediaItem(buildMediaItem(track, Uri.parse(directUrl)))
+                player.prepare()
+                player.play()
+            }
+        } else {
+            val mediaUri = resolveTrackUri(track) ?: return
+            fetchAndApplySoundCheck(track.id, isIncoming = false)
+            player.stop()
+            player.clearMediaItems()
+            player.setMediaItem(buildMediaItem(track, mediaUri))
+            player.prepare()
+            player.play()
+        }
+        updateLockScreenArtwork(track)
+        PlaybackService.refreshCustomLayout()
+        scope.launch {
+            JellyfinManager.syncTrackFavoriteStatus(track.id)
+            PlaybackService.refreshCustomLayout()
+        }
+    }
+
+    fun togglePlayPause() {
+        if (PcCastManager.isConnected) {
+            PcCastManager.sendPlayPause()
+            return
+        }
+        val player = exoPlayer ?: return
+        if (player.isPlaying) {
+            player.pause()
+            incomingPlayer?.pause()
+        } else {
+            player.play()
+            if (isCrossfading) incomingPlayer?.play()
+        }
+    }
+
+    fun skipNext(fromAutoAdvance: Boolean = false) {
+        if (queue.isEmpty()) return
+        cancelActiveCrossfade()
+        when {
+            // 1. More tracks left in the active queue
+            currentIndex + 1 < queue.size -> {
+                playTracks(queue, currentIndex + 1, completedPrevious = fromAutoAdvance)
+            }
+            // 2. End of queue + Repeat All -> wrap back to start
+            repeatMode == RepeatMode.ALL -> {
+                playTracks(queue, 0, completedPrevious = fromAutoAdvance)
+            }
+            // 3. End of queue + Autoplay ON -> append similar track onto queue so Previous works
+            isAutoplayEnabled && autoplayQueue.isNotEmpty() -> {
+                val nextAuto = autoplayQueue.first()
+                autoplayQueue = autoplayQueue.drop(1)
+                val updatedQueue = queue + nextAuto
+                playTracks(updatedQueue, updatedQueue.lastIndex, completedPrevious = fromAutoAdvance)
+                if (autoplayQueue.size < 5) {
+                    refreshAutoplayQueue(nextAuto.id, force = true)
+                }
+            }
+            // 4. End of queue + Repeat Off + Autoplay Off -> stop cleanly (or restart if user manually hit Next)
+            else -> {
+                if (!fromAutoAdvance) {
+                    playTracks(queue, 0)
+                } else {
+                    notifyTrackStopped(durationMs)
+                    exoPlayer?.pause()
+                    exoPlayer?.seekTo(0L)
+                    currentPositionMs = 0L
+                }
+            }
+        }
+    }
+
+    fun skipPrevious() {
+        val player = exoPlayer ?: return
+        cancelActiveCrossfade()
+        if (player.currentPosition > 3000L || queue.isEmpty()) {
+            player.seekTo(0L)
+        } else {
+            val prevIndex = if (currentIndex - 1 < 0) queue.lastIndex else currentIndex - 1
+            playTracks(queue, prevIndex)
+        }
+    }
+
+    fun seekToFraction(fraction: Float) {
+        if (PcCastManager.isConnected) {
+            val dur = PcCastManager.remoteDurationMs.takeIf { it > 0L } ?: durationMs
+            if (dur > 0L) {
+                val targetMs = (fraction.coerceIn(0f, 1f) * dur).toLong()
+                currentPositionMs = targetMs
+                PcCastManager.sendSeek(targetMs)
+            }
+            return
+        }
+        val player = exoPlayer ?: return
+        if (durationMs > 0L) {
+            if (isCrossfading) cancelActiveCrossfade()
+            val targetMs = (fraction.coerceIn(0f, 1f) * durationMs).toLong()
+            player.seekTo(targetMs)
+            currentPositionMs = targetMs
+            currentTrack?.let { track ->
+                scope.launch {
+                    JellyfinManager.reportPlaybackProgress(
+                        itemId = track.id,
+                        playSessionId = activePlaySessionId,
+                        positionMs = targetMs,
+                        isPaused = !player.isPlaying,
+                        eventName = "seek"
+                    )
+                }
+            }
+        }
+    }
+
+    fun syncProgress() {
+        if (PcCastManager.isConnected) {
+            isPlaying = PcCastManager.remoteIsPlaying
+            currentPositionMs = PcCastManager.remotePositionMs
+            if (PcCastManager.remoteDurationMs > 0L) {
+                durationMs = PcCastManager.remoteDurationMs
+            }
+            return
+        }
+        val player = exoPlayer ?: return
+        currentPositionMs = player.currentPosition.coerceAtLeast(0L)
+        if (player.duration > 0L) {
+            durationMs = player.duration
+        }
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        if (fromIndex == toIndex) return
+        if (fromIndex !in queue.indices || toIndex !in queue.indices) return
+        if (isCrossfading) cancelActiveCrossfade()
+        val mutable = queue.toMutableList()
+        val moved = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, moved)
+        queue = mutable
+        prewarmUpcomingCover(mutable, currentIndex)
+        runCatching {
+            exoPlayer?.moveMediaItem(fromIndex, toIndex)
+        }
+    }
+
+    fun playNext(tracks: List<PlayingTrack>) {
+        if (tracks.isEmpty()) return
+        if (queue.isEmpty() || currentIndex < 0) {
+            playTracks(tracks, 0)
+            return
+        }
+        if (isCrossfading) cancelActiveCrossfade()
+        val insertPos = (currentIndex + 1).coerceAtMost(queue.size)
+        val updatedQueue = queue.toMutableList().apply {
+            addAll(insertPos, tracks)
+        }
+        queue = updatedQueue
+        prewarmUpcomingCover(updatedQueue, currentIndex)
+    }
+}
