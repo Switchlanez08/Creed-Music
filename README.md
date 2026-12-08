@@ -1,6 +1,7 @@
 # Creed Music - Native Jellyfin Music Client
 
 <div align="center">
+    <img src="screenshots/logo/GithubBanner.png" alt="Creed Music Banner" width="100%">
 
 [![Latest Release](https://img.shields.io/github/v/release/Switchlanez08/Creed-Music?color=blue)](https://github.com/Switchlanez08/Creed-Music/releases)
 [![Issues](https://img.shields.io/github/issues/Switchlanez08/Creed-Music)](https://github.com/Switchlanez08/Creed-Music/issues)
@@ -31,11 +32,11 @@ Bring your Now Playing screen, artist headers, and album pages to life with **lo
 > **Seamless Transitions:** Provide **both** a static cover and an H.264 MP4 cover for your artists and albums. For the smoothest visual transition when playback loads, make sure the **static cover is identical to the first frame of the MP4 file**.
 
 <p align="center">
-  <img src="screenshots/home.webp" width="30%" alt="Home screen">
+  <img src="screenshots/HomeScreen.jpg" width="30%" alt="Home screen">
   &nbsp;
-  <img src="screenshots/now_playing.webp" width="30%" alt="Now Playing with H.264 MP4 animated cover">
+  <img src="screenshots/NowPlayingScreen.webp" width="30%" alt="Now Playing with H.264 MP4 animated cover">
   &nbsp;
-  <img src="screenshots/album_detail.webp" width="30%" alt="Album detail with motion cover">
+  <img src="screenshots/AlbumDetailScreen.webp" width="30%" alt="Album detail with motion cover">
 </p>
 
 ### Word-by-Word TTML Karaoke Lyrics 🔌
