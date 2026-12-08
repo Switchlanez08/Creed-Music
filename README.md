@@ -189,7 +189,7 @@ Tap a section to expand it. *(Features marked with **🔌 Plugin** require the o
 </p>
 
 1. Download the latest `.apk` from the **[Releases](https://github.com/Switchlanez08/Creed-Music/releases)** page (or add this repository to **Obtainium** for automatic updates).
-2. *(Recommended)* Install the open-source **[Creed Music Server Plugin](https://github.com)** (to unlock **H.264 MP4 animated covers**, **TTML word-by-word lyrics**, automatic **Essential album tagging**, and **Last.fm popularity rankings**) along with the **Music Tags** Jellyfin plugin for `COPYRIGHT`, `GENRE`, and `RELEASETYPE` tag extraction (needed to categorize releases properly on Artist pages).
+2. *(Recommended)* Install the open-source **[Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)** (to unlock **H.264 MP4 animated covers**, **TTML word-by-word lyrics**, automatic **Essential album tagging**, and **Last.fm popularity rankings**) along with the **Music Tags** Jellyfin plugin for `COPYRIGHT`, `GENRE`, and `RELEASETYPE` tag extraction (needed to categorize releases properly on Artist pages).
 3. *(Optional)* Tag your playlists (`tpfy`, `SARS`, `MOOD`) and radio streams (`Radio`) in Jellyfin to populate the curated Home sections and Radio tab (untagged playlists will appear in **Recommended Playlists**).
 4. *(Optional)* Install a standalone **Icon Pack APK** or build your own using the **[Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Template)**.
 5. Open the downloaded `.apk` on your Android device and allow installation from your browser/file manager if prompted.
