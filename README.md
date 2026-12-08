@@ -44,9 +44,11 @@ Bring your Now Playing screen, artist headers, and album pages to life with **lo
 Follow every syllable in real time with **TTML timed-text lyrics** powered by the [Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin), complete with smooth scrolling, vocal alignment, and instant tap-to-seek. Standard **LRC** and plain lyrics are also supported out of the box without the plugin.
 
 <p align="center">
-  <img src="screenshots/lyrics.webp" width="48%" alt="Word-by-word TTML synced lyrics">
+  <img src="screenshots/lyrics.webp" width="30%" alt="Word-by-word TTML synced lyrics">
   &nbsp;
-  <img src="screenshots/library.webp" width="48%" alt="Library hub">
+  <img src="screenshots/artist_detail.webp" width="30%" alt="Artist detail screen">
+  &nbsp;
+  <img src="screenshots/LibraryHubScreen.jpg" width="30%" alt="Library screen">
 </p>
 
 ### Integrated Music Videos
@@ -54,11 +56,23 @@ Follow every syllable in real time with **TTML timed-text lyrics** powered by th
 Watch your Jellyfin **Music Videos** directly inside the Now Playing screen with scrub controls or expand into a dedicated fullscreen video player—complete with artist and album page integration, offline downloads, and local desktop casting *(Beta)* over Wi-Fi.
 
 <p align="center">
-  <img src="screenshots/music_videos.webp" width="30%" alt="Music videos library">
+  <img src="screenshots/MusicVideoLibraryScreen.jpg" width="30%" alt="Music videos library">
   &nbsp;
-  <img src="screenshots/video_player.webp" width="30%" alt="Fullscreen music video player">
+  <img src="screenshots/MusicVideoNowPlayingScreen.jpg" width="30%" alt="Fullscreen music video player">
   &nbsp;
-  <img src="screenshots/downloads.webp" width="30%" alt="Offline downloads manager">
+  <img src="screenshots/DownloadedLibraryHubScreen.jpg" width="30%" alt="Offline downloads manager">
+</p>
+
+### New Releases, Live Radio & Instant Search
+
+Explore fresh additions and popular tracks in the **New** tab, tune into your tagged streams in the **Radio** tab, and find songs, albums, artists, or playlists instantly with **Search**.
+
+<p align="center">
+  <img src="screenshots/NewMusicScreen.jpg" width="30%" alt="New music tab">
+  &nbsp;
+  <img src="screenshots/RadioScreen.jpg" width="30%" alt="Radio tab">
+  &nbsp;
+  <img src="screenshots/SearchScreen.jpg" width="30%" alt="Search tab">
 </p>
 
 ---
