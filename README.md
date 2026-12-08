@@ -112,7 +112,7 @@ Certain curated Home, Genre, Artist, and Radio sections rely on specific Jellyfi
 Creed Music supports modular **icon pack APKs** so you can customize the app's UI icons without modifying the core app:
 
 * **Easy Installation:** Install any compatible icon pack APK on your device and select it inside **Settings > Theme & Appearance** (detected automatically via `CustomIconPackManager`).
-* **Build Your Own:** Want to create and share your own icon pack? Use the official **[Creed Music Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Pack-Template)** to package your custom vector icons into an installable APK in minutes.
+* **Build Your Own:** Want to create and share your own icon pack? Use the official **[Creed Music Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Template)** to package your custom vector icons into an installable APK in minutes.
 
 ---
 
@@ -191,7 +191,7 @@ Tap a section to expand it. *(Features marked with **🔌 Plugin** require the o
 1. Download the latest `.apk` from the **[Releases](https://github.com/Switchlanez08/Creed-Music/releases)** page (or add this repository to **Obtainium** for automatic updates).
 2. *(Recommended)* Install the open-source **[Creed Music Server Plugin](https://github.com)** (to unlock **H.264 MP4 animated covers**, **TTML word-by-word lyrics**, automatic **Essential album tagging**, and **Last.fm popularity rankings**) along with the **Music Tags** Jellyfin plugin for `COPYRIGHT`, `GENRE`, and `RELEASETYPE` tag extraction (needed to categorize releases properly on Artist pages).
 3. *(Optional)* Tag your playlists (`tpfy`, `SARS`, `MOOD`) and radio streams (`Radio`) in Jellyfin to populate the curated Home sections and Radio tab (untagged playlists will appear in **Recommended Playlists**).
-4. *(Optional)* Install a standalone **Icon Pack APK** or build your own using the **[Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Pack-Template)**.
+4. *(Optional)* Install a standalone **Icon Pack APK** or build your own using the **[Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Template)**.
 5. Open the downloaded `.apk` on your Android device and allow installation from your browser/file manager if prompted.
 6. Launch **Creed Music**, select your auto-discovered Jellyfin server (or enter your server URL), and sign in.
 
