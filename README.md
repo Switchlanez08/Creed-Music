@@ -44,9 +44,9 @@ Bring your Now Playing screen, artist headers, and album pages to life with **lo
 Follow every syllable in real time with **TTML timed-text lyrics** powered by the [Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin), complete with smooth scrolling, vocal alignment, and instant tap-to-seek. Standard **LRC** and plain lyrics are also supported out of the box without the plugin.
 
 <p align="center">
-  <img src="screenshots/lyrics.webp" width="30%" alt="Word-by-word TTML synced lyrics">
+  <img src="screenshots/LyricsNowPlayingScreen.webp" width="30%" alt="Word-by-word TTML synced lyrics">
   &nbsp;
-  <img src="screenshots/artist_detail.webp" width="30%" alt="Artist detail screen">
+  <img src="screenshots/ArtistDetailScreen.webp" width="30%" alt="Artist detail screen">
   &nbsp;
   <img src="screenshots/LibraryHubScreen.jpg" width="30%" alt="Library screen">
 </p>
