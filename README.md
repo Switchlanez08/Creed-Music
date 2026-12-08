@@ -259,7 +259,7 @@ Creed Music is an independent passion project built and maintained in my free ti
 
 ### Community Support
 
-* **Star the repositories:** Give the Android client, the [Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin), and the [Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Pack-Template) a ⭐ on GitHub to help other Jellyfin users discover them.
+* **Star the repositories:** Give the Android client, the [Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin), and the [Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Template). a ⭐ on GitHub to help other Jellyfin users discover them.
 * **Share feedback:** Bug reports and feature suggestions are welcome via GitHub Issues.
 
 **Made with ❤️ for the Jellyfin community**
