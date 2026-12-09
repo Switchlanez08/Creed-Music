@@ -99,10 +99,11 @@ Certain curated Home, Genre, Artist, and Radio sections rely on specific Jellyfi
 | App Section | Media Type | Required Tag | How It Works |
 | :--- | :--- | :---: | :--- |
 | **Essential Albums** *(Home, Genre & Artist screens)* | Album | `Essential` | Automatically tagged by the **Creed Music Server Plugin** using Apple Music metadata (can also be tagged manually). |
-| **Top Picks for You** | Playlist | `tpfy` | Displays your tagged featured playlists in the Home *Top Picks for You* carousel. |
+| **Top Picks for You** | Playlist | `TPFY` | Displays your tagged featured playlists in the Home *Top Picks for You* carousel. |
 | **Stations for You** | Playlist | `SARS` | Populates the *Stations for You* radio/station playlists row. |
 | **Find Your Mood** | Playlist | `MOOD` | Displays mood-based playlists in the *Find Your Mood* section. |
-| **Radio Tab** | Radio / Stream | `Radio` | Items must include the `Radio` tag to appear in the **Radio** tab. |
+| **Artist Playlists** | Playlist | `ARTIST: <Name>` | Displays playlists tagged with the artist's name (e.g., `ARTIST: Kendrick Lamar`) on their Artist page. |
+| **Radio Tab** | Radio / Stream | `RADIO` | Items must include the `RADIO` tag to appear in the **Radio** tab (hidden from the regular Playlists tab). |
 | **Recommended Playlists** | Playlist | *(None)* | Automatically displays a random selection of playlists that do **not** contain any tags. |
 
 ---
@@ -112,7 +113,7 @@ Certain curated Home, Genre, Artist, and Radio sections rely on specific Jellyfi
 Creed Music supports modular **icon pack APKs** so you can customize the app's UI icons without modifying the core app:
 
 * **Easy Installation:** Install any compatible icon pack APK on your device and select it inside **Settings > Theme & Appearance** (detected automatically via `CustomIconPackManager`).
-* **Build Your Own:** Want to create and share your own icon pack? Use the official **[Creed Music Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Template)** to package your custom vector icons into an installable APK in minutes.
+* **Build Your Own:** Want to create and share your own icon pack? Use the official **[Creed Music Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Pack-Template)** to package your custom vector icons into an installable APK in minutes.
 
 ---
 
@@ -151,7 +152,7 @@ Tap a section to expand it. *(Features marked with **🔌 Plugin** require the o
 <summary><b>Browsing & Discovery</b></summary>
 
 - **Automatic local server discovery** on your Wi-Fi network, plus manual server login
-- **Curated & Smart Home feeds:** Tag-driven **Essential Albums** (`Essential`), **Top Picks for You** (`tpfy`), **Stations for You** (`SARS`), and **Find Your Mood** (`MOOD`) rows, **Recommended Playlists** (untagged playlists), Recently Played, New Releases, Genre & Decade spotlights, and *More Like This* recommendations
+- **Curated & Smart Home feeds:** Tag-driven **Essential Albums** (`Essential`), **Top Picks for You** (`TPFY`), **Stations for You** (`SARS`), **Find Your Mood** (`MOOD`), and **Artist Playlists** (`ARTIST: <Name>`) rows, **Recommended Playlists** (untagged playlists), Recently Played, New Releases, Genre & Decade spotlights, and *More Like This* recommendations
 - **Rich Artist & Album Metadata:** Displays artist logos in place of plain-text titles on Artist pages when available (toggleable in **Settings**), alongside album descriptions, artist bios, **From** (origin), and **Born** details fetched from Apple Music with automatic fallback to MusicBrainz (**🔌 Plugin**)
 - **Explicit Content Badges:** Displays the **Explicit** symbol on tracks rated `explicit` and albums rated `R` (automatically detected from iTunes advisory tags via **🔌 Plugin**, or set manually in Jellyfin metadata)
 - **Real-world Popularity Rankings:** Artist **Top Songs**, **Popular New Songs**, and album **popular track dots** (**🔌 Plugin** + **🎧 Last.fm**; *local play-count fallback coming soon*)
@@ -189,9 +190,9 @@ Tap a section to expand it. *(Features marked with **🔌 Plugin** require the o
 </p>
 
 1. Download the latest `.apk` from the **[Releases](https://github.com/Switchlanez08/Creed-Music/releases)** page (or add this repository to **Obtainium** for automatic updates).
-2. *(Recommended)* Install the open-source **[Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)** (to unlock **H.264 MP4 animated covers**, **TTML word-by-word lyrics**, automatic **Essential album tagging**, and **Last.fm popularity rankings**) along with the **Music Tags** Jellyfin plugin for `COPYRIGHT`, `GENRE`, and `RELEASETYPE` tag extraction (needed to categorize releases properly on Artist pages).
-3. *(Optional)* Tag your playlists (`tpfy`, `SARS`, `MOOD`) and radio streams (`Radio`) in Jellyfin to populate the curated Home sections and Radio tab (untagged playlists will appear in **Recommended Playlists**).
-4. *(Optional)* Install a standalone **Icon Pack APK** or build your own using the **[Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Template)**.
+2. *(Recommended)* Install the open-source **[Creed Music Server Plugin](https://github.com)** (to unlock **H.264 MP4 animated covers**, **TTML word-by-word lyrics**, automatic **Essential album tagging**, and **Last.fm popularity rankings**) along with the **Music Tags** Jellyfin plugin for `COPYRIGHT`, `GENRE`, and `RELEASETYPE` tag extraction (needed to categorize releases properly on Artist pages).
+3. *(Optional)* Tag your playlists (`TPFY`, `SARS`, `MOOD`, `ARTIST: <Name>`) and radio streams (`RADIO`) in Jellyfin to populate the curated Home sections, Artist pages, and Radio tab (untagged playlists will appear in **Recommended Playlists**).
+4. *(Optional)* Install a standalone **Icon Pack APK** or build your own using the **[Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Pack-Template)**.
 5. Open the downloaded `.apk` on your Android device and allow installation from your browser/file manager if prompted.
 6. Launch **Creed Music**, select your auto-discovered Jellyfin server (or enter your server URL), and sign in.
 
@@ -259,7 +260,7 @@ Creed Music is an independent passion project built and maintained in my free ti
 
 ### Community Support
 
-* **Star the repositories:** Give the Android client, the [Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin), and the [Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Template). a ⭐ on GitHub to help other Jellyfin users discover them.
+* **Star the repositories:** Give the Android client, the [Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin), and the [Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Pack-Template) a ⭐ on GitHub to help other Jellyfin users discover them.
 * **Share feedback:** Bug reports and feature suggestions are welcome via GitHub Issues.
 
 **Made with ❤️ for the Jellyfin community**
