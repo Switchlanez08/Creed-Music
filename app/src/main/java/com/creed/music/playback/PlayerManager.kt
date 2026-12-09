@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
 import androidx.annotation.OptIn
+import com.creed.music.ui.screens.nowplaying.NowPlayingHistory
+import com.creed.music.ui.screens.nowplaying.NowPlayingListItem
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf

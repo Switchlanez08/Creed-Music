@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.creed.music.ui.screens.nowplaying.NowPlayingScreen
 import com.creed.music.ui.theme.AppTheme
 import org.jellyfin.sdk.model.UUID
 import kotlin.time.Duration.Companion.milliseconds

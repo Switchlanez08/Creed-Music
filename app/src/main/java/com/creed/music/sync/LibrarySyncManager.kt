@@ -77,10 +77,10 @@ object LibrarySyncManager {
                     recentTracks.map { song ->
                         TrackEntity(
                             id = song.id.toString(),
-                            albumId = "",
+                            albumId = song.albumId?.toString() ?: "",
                             albumTitle = song.albumTitle,
-                            discNumber = 1,
-                            trackNumber = 1,
+                            discNumber = song.discNumber,
+                            trackNumber = song.trackNumber,
                             title = song.title,
                             artist = song.artist,
                             imageUrl = song.imageUrl,
@@ -187,10 +187,10 @@ object LibrarySyncManager {
                     tracks.map { song ->
                         TrackEntity(
                             id = song.id.toString(),
-                            albumId = "",
+                            albumId = song.albumId?.toString() ?: "",
                             albumTitle = song.albumTitle,
-                            discNumber = 1,
-                            trackNumber = 1,
+                            discNumber = song.discNumber,
+                            trackNumber = song.trackNumber,
                             title = song.title,
                             artist = song.artist,
                             imageUrl = song.imageUrl,
@@ -275,6 +275,24 @@ object LibrarySyncManager {
 
             markFullSyncCompleted()
             android.util.Log.d("LibrarySyncManager", "Synced ${albums.size} albums, ${tracks.size} tracks")
+
+            // Silently pre-warm artist extras in background so artist pages open instantaneously
+            val allAlbumsByArtist = currentDao.getAllAlbumsOnce().groupBy { it.artistName.lowercase().trim() }
+            artists.take(50).forEach { artist ->
+                val primaryIds = allAlbumsByArtist[artist.name.lowercase().trim()]
+                    ?.mapNotNull { runCatching { UUID.fromString(it.id) }.getOrNull() }
+                    ?.toSet()
+                    ?: emptySet()
+                runCatching {
+                    JellyfinManager.getArtistExtras(
+                        resolvedId = artist.id,
+                        resolvedName = artist.name,
+                        primaryAlbumIds = primaryIds,
+                        genres = emptyList(),
+                        forceNetwork = false
+                    )
+                }
+            }
         } catch (e: Throwable) {
             android.util.Log.e("LibrarySyncManager", "Sync failed", e)
         } finally {

@@ -97,10 +97,17 @@ fun ArtistDetailScreen(
         if (targetId != null) {
             val newState = !isFavorite
             isFavorite = newState
+            detail = detail?.copy(isFavorite = newState)
             coroutineScope.launch {
                 val success = JellyfinManager.setFavorite(targetId, newState)
-                if (!success) {
+                if (success) {
+                    detail?.let { updated ->
+                        LocalSnapshotCache.write("artist_detail_v4_${updated.id}", updated)
+                        LocalSnapshotCache.write("artist_detail_v4_${updated.name.lowercase().trim()}", updated)
+                    }
+                } else {
                     isFavorite = !newState
+                    detail = detail?.copy(isFavorite = !newState)
                     android.widget.Toast.makeText(
                         context,
                         "Could not update favourite on server",
@@ -114,22 +121,67 @@ fun ArtistDetailScreen(
     val pageBg = colors.background
 
     LaunchedEffect(artistId, artistName) {
+        // 0. Check local Room DB first (albums & top songs appear in 0ms; hold hero URL until coreDetail resolves Backdrop vs Primary so animated covers don't restart)
         val localInstant = JellyfinManager.getInstantLocalArtistDetail(artistId, artistName)
         if (localInstant != null) {
-            detail = localInstant
+            detail = localInstant.copy(heroImageUrl = null)
+            isFavorite = localInstant.isFavorite
             isLoading = false
         } else {
             isLoading = true
         }
 
-        val fullDetail = JellyfinManager.getArtistDetails(artistId, artistName)
-        if (fullDetail != null) {
-            detail = fullDetail
-            isFavorite = fullDetail.isFavorite
+        // 1. Fast Core: Hero, Bio, Favorite state, Top Songs & Albums
+        val coreDetail = JellyfinManager.getArtistCoreDetails(artistId, artistName)
+        if (coreDetail != null) {
+            detail = coreDetail.copy(
+                appearsOnAlbums = detail?.appearsOnAlbums ?: emptyList(),
+                musicVideos = detail?.musicVideos ?: emptyList(),
+                artistPlaylists = detail?.artistPlaylists ?: emptyList(),
+                similarArtists = detail?.similarArtists ?: emptyList()
+            )
+            isFavorite = coreDetail.isFavorite
+            isLoading = false
+        } else if (localInstant != null && detail?.heroImageUrl == null) {
+            // Offline fallback: use cached local image if network is unreachable
+            detail = detail?.copy(heroImageUrl = localInstant.heroImageUrl)
+        }
+
+        // 2. Background Extras: Appears On, Music Videos, Playlists & Similar Artists
+        val activeDetail = detail
+        if (activeDetail != null) {
+            // Read cached extras immediately if available
+            val cachedExtras = JellyfinManager.getArtistExtras(
+                resolvedId = activeDetail.id,
+                resolvedName = activeDetail.name,
+                primaryAlbumIds = activeDetail.albums.map { it.id }.toSet(),
+                genres = activeDetail.genres,
+                forceNetwork = false
+            )
+            detail = detail?.copy(
+                appearsOnAlbums = cachedExtras.appearsOnAlbums,
+                musicVideos = cachedExtras.musicVideos,
+                artistPlaylists = cachedExtras.artistPlaylists,
+                similarArtists = cachedExtras.similarArtists.shuffled()
+            )
+            // Refresh extras from network in background
+            val freshExtras = JellyfinManager.getArtistExtras(
+                resolvedId = activeDetail.id,
+                resolvedName = activeDetail.name,
+                primaryAlbumIds = activeDetail.albums.map { it.id }.toSet(),
+                genres = activeDetail.genres,
+                forceNetwork = true
+            )
+            detail = detail?.copy(
+                appearsOnAlbums = freshExtras.appearsOnAlbums,
+                musicVideos = freshExtras.musicVideos,
+                artistPlaylists = freshExtras.artistPlaylists,
+                similarArtists = freshExtras.similarArtists
+            )
         }
         isLoading = false
-    }
 
+    }
     val displayName = detail?.name ?: artistName
     val heroImageUrl = detail?.heroImageUrl
     val logoImageUrl = detail?.logoImageUrl

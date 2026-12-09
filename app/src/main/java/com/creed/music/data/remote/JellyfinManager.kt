@@ -1,10 +1,20 @@
 package com.creed.music
 
 import android.content.Context
+import androidx.core.content.edit
+import com.creed.music.ui.screens.nowplaying.LyricLine
+import com.creed.music.ui.screens.nowplaying.parseEnhancedLrcWords
+import com.creed.music.ui.screens.nowplaying.parseLrc
+import com.creed.music.ui.screens.nowplaying.parseTtml
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import kotlin.math.pow
 import org.jellyfin.sdk.Jellyfin
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.authenticateUserByName
@@ -111,6 +121,7 @@ data class JellyfinPlaylistDetail(
     val title: String,
     val imageUrl: String?,
     val summaryText: String,
+    val lastUpdatedText: String = "Just Updated",
     val overview: String = "",
     val tracks: List<PlayingTrack>
 )
@@ -120,6 +131,9 @@ data class PlayingTrack(
     val title: String,
     val artist: String,
     val albumTitle: String,
+    val albumId: UUID? = null,
+    val discNumber: Int = 1,
+    val trackNumber: Int = 1,
     val imageUrl: String?,
     val isLossless: Boolean = false,
     val losslessLabel: String? = null,
@@ -229,6 +243,7 @@ data class JellyfinHomeTopPick(
     val isFirst: Boolean
 )object JellyfinManager {
     private var jellyfin: Jellyfin? = null
+    private val favoriteTrackIds = mutableSetOf<UUID>()
     private val blockedCuratorPrefix by lazy {
         String(android.util.Base64.decode("QXBwbGUgTXVzaWM=", android.util.Base64.DEFAULT))
     }
@@ -239,7 +254,7 @@ data class JellyfinHomeTopPick(
     private const val KEY_FALLBACK_URL = "fallback_server_url"
     private const val KEY_ACCESS_TOKEN = "access_token"
     private const val KEY_USER_ID = "user_id"
-    private var appContext: android.content.Context? = null
+    private var appContext: Context? = null
 
     var api: ApiClient? = null
         private set
@@ -256,10 +271,9 @@ data class JellyfinHomeTopPick(
 
     fun setFallbackServerUrl(url: String) {
         val clean = normalizeUrl(url)
-        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            ?.edit()
-            ?.putString(KEY_FALLBACK_URL, clean)
-            ?.apply()
+        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
+            putString(KEY_FALLBACK_URL, clean)
+        }
     }
 
     private fun normalizeUrl(rawUrl: String): String {
@@ -446,7 +460,7 @@ data class JellyfinHomeTopPick(
 
                 val gainDb = res.items.firstOrNull()?.normalizationGain
                 val multiplier = if (gainDb != null) {
-                    Math.pow(10.0, gainDb.toDouble() / 20.0)
+                    10.0.pow(gainDb.toDouble() / 20.0)
                         .toFloat()
                         .coerceIn(0.25f, 1.0f)
                 } else {
@@ -484,7 +498,7 @@ data class JellyfinHomeTopPick(
                     )
                 ).content
 
-                response.items.orEmpty().map { dto ->
+                response.items.map { dto ->
                     val primaryTag = dto.imageTags?.get(ImageType.PRIMARY)
                     val backdropTag = dto.backdropImageTags?.firstOrNull()
                     val imageUrl = when {
@@ -523,7 +537,7 @@ data class JellyfinHomeTopPick(
             val token = currentApi.accessToken ?: return@withContext emptyList()
 
             // 1. Try custom TTML endpoint first
-            val ttmlLines = runCatching {
+            val ttmlLines = runCatching<List<LyricLine>> {
                 val conn = (java.net.URL("$baseUrl/TtmlLyrics/$itemId?api_key=$token").openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 4_000
@@ -619,7 +633,7 @@ data class JellyfinHomeTopPick(
             userId = parsedUserId
 
             if (fallbackUrl != null) {
-                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                CoroutineScope(Dispatchers.IO).launch {
                     if (!isServerReachable(savedUrl, timeoutMs = 2000) && isServerReachable(fallbackUrl, timeoutMs = 3000)) {
                         android.util.Log.i("JellyfinManager", "Primary unreachable; switched to fallback URL: $fallbackUrl")
                         api = client.createApi(baseUrl = fallbackUrl, accessToken = savedToken)
@@ -634,10 +648,9 @@ data class JellyfinHomeTopPick(
     }
 
     fun logout() {
-        appContext?.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-            ?.edit()
-            ?.clear()
-            ?.apply()
+        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
+            clear()
+        }
         api = null
         userId = null
     }
@@ -651,6 +664,23 @@ data class JellyfinHomeTopPick(
             hours > 0 -> "$hours ${if (hours == 1L) "hour" else "hours"}"
             else -> "$minutes ${if (minutes == 1L) "minute" else "minutes"}"
         }
+    }
+
+    private fun formatRelativeUpdatedTime(dateTime: java.time.LocalDateTime?): String {
+        if (dateTime == null) return "Just Updated"
+        return runCatching {
+            val instant = dateTime.atZone(java.time.ZoneOffset.UTC).toInstant()
+            val diffSeconds = java.time.Duration.between(instant, java.time.Instant.now()).seconds.coerceAtLeast(0L)
+            val minutes = diffSeconds / 60L
+            val hours = diffSeconds / 3600L
+            val days = diffSeconds / 86_400L
+            when {
+                minutes < 1L -> "Just Updated"
+                minutes < 60L -> "Updated $minutes ${if (minutes == 1L) "minute" else "minutes"} ago"
+                hours < 24L -> "Updated $hours ${if (hours == 1L) "hour" else "hours"} ago"
+                else -> "Updated $days ${if (days == 1L) "day" else "days"} ago"
+            }
+        }.getOrDefault("Just Updated")
     }
 
     private fun formatAudioQuality(
@@ -680,13 +710,13 @@ data class JellyfinHomeTopPick(
             return false to "Dolby Atmos"
         }
 
-        // 2. Lossless vs. Hi-Res Lossless (Hi-Res requires > 48 kHz, e.g., 88.2 / 96 / 192 kHz)
+        // 2. Lossless vs. Hi-Res Lossless (Hi-Res requires > 48 kHz or bitDepth > 16)
         val isLossless = cleanContainer in listOf("flac", "alac", "wav", "aiff", "ape", "dsf", "wv") ||
                 cleanCodec in listOf("flac", "alac", "pcm", "pcm_s16le", "pcm_s24le", "ape", "dsd") ||
                 (cleanContainer == "m4a" && kbps > 600)
 
         if (isLossless) {
-            val isHiRes = (sampleRate != null && sampleRate > 48000)
+            val isHiRes = (sampleRate != null && sampleRate > 48000) || (bitDepth != null && bitDepth > 16)
             val label = if (isHiRes) "Hi-Res Lossless" else "Lossless"
             return true to label
         }
@@ -700,7 +730,8 @@ data class JellyfinHomeTopPick(
         if (tags.isNullOrEmpty()) return false
         return tags.any {
             it.equals("MOOD", ignoreCase = true) ||
-                    it.equals("SARS", ignoreCase = true)
+                    it.equals("SARS", ignoreCase = true) ||
+                    it.equals("RADIO", ignoreCase = true)
         }
     }
 
@@ -744,7 +775,7 @@ data class JellyfinHomeTopPick(
     }
 
     suspend fun login(serverUrl: String, username: String, password: String): Result<Unit> =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
             val normalizedUrl = serverUrl.trim().removeSuffix("/").let { raw ->
                 if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
                     raw
@@ -784,19 +815,18 @@ data class JellyfinHomeTopPick(
                     userId = uid
                     api = tempApi
 
-                    appContext?.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-                        ?.edit()
-                        ?.putString(KEY_SERVER_URL, normalizedUrl)
-                        ?.putString(KEY_ACCESS_TOKEN, token)
-                        ?.putString(KEY_USER_ID, uid.toString())
-                        ?.apply()
+                    appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
+                        putString(KEY_SERVER_URL, normalizedUrl)
+                        putString(KEY_ACCESS_TOKEN, token)
+                        putString(KEY_USER_ID, uid.toString())
+                    }
 
                     return@withContext Result.success(Unit)
                 } catch (e: Throwable) {
                     lastError = e
                     android.util.Log.w("JellyfinManager", "Login attempt $attempt failed: ${e.message}")
                     if (attempt < 3) {
-                        kotlinx.coroutines.delay(800L)
+                        delay(800)
                     }
                 }
             }
@@ -835,7 +865,6 @@ data class JellyfinHomeTopPick(
 
             val currentApi = api ?: return@withContext emptyList()
             val currentUserId = userId ?: return@withContext emptyList()
-            val token = currentApi.accessToken ?: ""
 
             try {
                 val queryParams = buildMap {
@@ -877,6 +906,178 @@ data class JellyfinHomeTopPick(
                 emptyList()
             }
         }
+    suspend fun getInstantLocalAlbumDetail(albumId: UUID): JellyfinAlbumDetail? =
+        withContext(Dispatchers.IO) {
+            if (!LibrarySyncManager.isReady()) return@withContext null
+            val dao = LibrarySyncManager.dao()
+            val albumIdStr = albumId.toString()
+
+            val cachedAlbum = dao.getAllAlbumsOnce().firstOrNull {
+                it.id.equals(albumIdStr, ignoreCase = true)
+            } ?: return@withContext null
+
+            val localTracks = dao.getAllTracksOnce()
+                .filter {
+                    it.albumId.equals(albumIdStr, ignoreCase = true) ||
+                            (it.albumId.isBlank() &&
+                                    it.albumTitle.equals(cachedAlbum.title, ignoreCase = true) &&
+                                    it.artist.contains(cachedAlbum.artistName, ignoreCase = true))
+                }
+                .sortedWith(compareBy({ it.discNumber }, { it.trackNumber }, { it.title }))
+                .mapIndexedNotNull { idx, entity ->
+                    runCatching {
+                        JellyfinTrack(
+                            id = UUID.fromString(entity.id),
+                            discNumber = entity.discNumber,
+                            trackNumber = if (entity.trackNumber > 0) entity.trackNumber else (idx + 1),
+                            title = entity.title,
+                            artist = entity.artist,
+                            isLossless = entity.isLossless,
+                            losslessLabel = entity.losslessLabel,
+                            isExplicit = entity.isExplicit
+                        )
+                    }.getOrNull()
+                }
+
+            if (localTracks.isEmpty()) return@withContext null
+
+            val qualityTrack = localTracks.firstOrNull { it.losslessLabel?.startsWith("Hi-Res") == true }
+                ?: localTracks.firstOrNull { it.isLossless }
+                ?: localTracks.firstOrNull { it.losslessLabel != null }
+
+            JellyfinAlbumDetail(
+                id = albumId,
+                title = cachedAlbum.title,
+                artistName = cachedAlbum.artistName,
+                artistId = cachedAlbum.artistId?.let { runCatching { UUID.fromString(it) }.getOrNull() },
+                genreAndYear = cachedAlbum.genreAndYear,
+                isLossless = localTracks.any { it.isLossless },
+                losslessLabel = qualityTrack?.losslessLabel,
+                isExplicit = cachedAlbum.isExplicit || localTracks.any { it.isExplicit },
+                isFavorite = cachedAlbum.isFavorite,
+                description = cachedAlbum.description,
+                imageUrl = cachedAlbum.imageUrl,
+                releaseDateText = cachedAlbum.releaseDateText,
+                summaryText = cachedAlbum.summaryText.ifEmpty {
+                    "${localTracks.size} ${if (localTracks.size == 1) "song" else "songs"}"
+                },
+                copyrightText = cachedAlbum.labelText,
+                tracks = localTracks
+            )
+        }
+
+    suspend fun getAlbumCoreDetails(albumId: UUID): JellyfinAlbumDetail? =
+        withContext(Dispatchers.IO) {
+            val currentApi = api ?: return@withContext null
+            val currentUserId = userId ?: return@withContext null
+            val token = currentApi.accessToken ?: ""
+
+            try {
+                // 1. Fetch album metadata and lightweight tracklist IN PARALLEL (no MediaSources = zero disk probing)
+                val (albumDto, tracksResult) = coroutineScope {
+                    val albumDeferred = async {
+                        currentApi.get<org.jellyfin.sdk.model.api.BaseItemDto>(
+                            pathTemplate = "/Items/$albumId",
+                            queryParameters = mapOf("userId" to currentUserId.toString())
+                        ).content
+                    }
+
+                    val tracksDeferred = async {
+                        currentApi.get<BaseItemDtoQueryResult>(
+                            pathTemplate = "/Users/$currentUserId/Items",
+                            queryParameters = mapOf(
+                                "ParentId" to albumId.toString(),
+                                "IncludeItemTypes" to BaseItemKind.AUDIO.serialName,
+                                "Fields" to "OfficialRating,Tags",
+                                "SortBy" to "ParentIndexNumber,IndexNumber,SortName",
+                                "SortOrder" to "Ascending"
+                            )
+                        ).content
+                    }
+
+                    albumDeferred.await() to tracksDeferred.await()
+                }
+
+                val tracks = tracksResult.items.mapIndexed { index, item ->
+                    val trackExplicit = resolveIsExplicit(item)
+                    val trackPopular = item.tags?.any { it.equals("Popular", ignoreCase = true) } == true
+
+                    JellyfinTrack(
+                        id = item.id,
+                        discNumber = item.parentIndexNumber ?: 1,
+                        trackNumber = item.indexNumber ?: (index + 1),
+                        title = item.name ?: "Unknown Track",
+                        artist = formatArtistList(item.artists).ifEmpty { item.albumArtist ?: "Unknown Artist" },
+                        isLossless = false,
+                        losslessLabel = null,
+                        isExplicit = trackExplicit,
+                        isPopular = trackPopular
+                    )
+                }
+
+                val genresText = resolveItemGenres(albumDto).take(2).joinToString("/").ifEmpty { "Music" }
+                val yearText = albumDto.productionYear?.toString()
+                val genreAndYear = if (yearText != null) "$genresText · $yearText" else genresText
+
+                val hasImage = !albumDto.imageTags.isNullOrEmpty()
+                val coverUrl = if (hasImage) {
+                    "${currentApi.baseUrl}/Items/${albumDto.id}/Images/Primary?api_key=$token"
+                } else null
+
+                val primaryArtist = albumDto.albumArtists?.firstOrNull()
+                val artistName = primaryArtist?.name
+                    ?: albumDto.albumArtist
+                    ?: albumDto.artists?.firstOrNull()
+                    ?: "Unknown Artist"
+
+                val totalSeconds = tracksResult.items.sumOf { (it.runTimeTicks ?: 0L) / 10_000_000L }
+                val songCountLabel = "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}"
+                val summaryText = if (totalSeconds > 0L) "$songCountLabel, ${formatAlbumRuntime(totalSeconds)}" else songCountLabel
+
+                val releaseDateText = albumDto.premiereDate?.let { dt ->
+                    val monthName = dt.month.name.lowercase().replaceFirstChar { it.uppercase() }
+                    "${dt.dayOfMonth} $monthName ${dt.year}"
+                } ?: albumDto.productionYear?.toString()
+
+                val rawCopyrightTag = albumDto.tags?.firstOrNull {
+                    it.startsWith("COPYRIGHT:", ignoreCase = true) ||
+                            it.startsWith("COPYRIGHT=", ignoreCase = true)
+                } ?: tracksResult.items.firstNotNullOfOrNull { item ->
+                    item.tags?.firstOrNull {
+                        it.startsWith("COPYRIGHT:", ignoreCase = true) ||
+                                it.startsWith("COPYRIGHT=", ignoreCase = true)
+                    }
+                }
+
+                val copyrightText = rawCopyrightTag
+                    ?.substringAfter(':')
+                    ?.substringAfter('=')
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+
+                JellyfinAlbumDetail(
+                    id = albumDto.id,
+                    title = albumDto.name ?: "Unknown Album",
+                    artistName = artistName,
+                    artistId = primaryArtist?.id,
+                    genreAndYear = genreAndYear,
+                    isLossless = false,
+                    losslessLabel = null,
+                    isExplicit = resolveIsExplicit(albumDto) || tracks.any { it.isExplicit },
+                    description = albumDto.overview ?: "",
+                    imageUrl = coverUrl,
+                    releaseDateText = releaseDateText,
+                    summaryText = summaryText,
+                    copyrightText = copyrightText,
+                    tracks = tracks,
+                    isFavorite = albumDto.userData?.isFavorite == true
+                )
+            } catch (e: Throwable) {
+                android.util.Log.e("JellyfinManager", "Error fetching core album details", e)
+                null
+            }
+        }
+
     suspend fun getAlbumDetails(
         albumId: UUID,
         forceNetwork: Boolean = false
@@ -895,29 +1096,30 @@ data class JellyfinHomeTopPick(
             val token = currentApi.accessToken ?: ""
 
             try {
-                // 1. Fetch album metadata using the BaseItemDtoQueryResult wrapper
-                val albumResult = currentApi.get<BaseItemDtoQueryResult>(
-                    pathTemplate = "/Users/$currentUserId/Items",
-                    queryParameters = mapOf(
-                        "UserId" to currentUserId.toString(),
-                        "Ids" to albumId.toString(),
-                        "Fields" to "Overview,Genres,OfficialRating,ProductionYear,PremiereDate,Studios,AlbumArtists,PrimaryImageAspectRatio,Tags,UserData"
-                    )
-                ).content
+                // Full network fetch (includes MediaSources for Lossless/Hi-Res badge + Videos + More by Artist)
+                val (albumDto, tracksResult) = coroutineScope {
+                    val albumDeferred = async {
+                        currentApi.get<org.jellyfin.sdk.model.api.BaseItemDto>(
+                            pathTemplate = "/Items/$albumId",
+                            queryParameters = mapOf("userId" to currentUserId.toString())
+                        ).content
+                    }
 
-                val albumDto = albumResult.items.firstOrNull() ?: return@withContext null
+                    val tracksDeferred = async {
+                        currentApi.get<BaseItemDtoQueryResult>(
+                            pathTemplate = "/Users/$currentUserId/Items",
+                            queryParameters = mapOf(
+                                "ParentId" to albumId.toString(),
+                                "IncludeItemTypes" to BaseItemKind.AUDIO.serialName,
+                                "Fields" to "MediaSources,OfficialRating,Tags",
+                                "SortBy" to "ParentIndexNumber,IndexNumber,SortName",
+                                "SortOrder" to "Ascending"
+                            )
+                        ).content
+                    }
 
-                // 2. Fetch child audio tracks sorted by disc & track number
-                val tracksResult = currentApi.get<BaseItemDtoQueryResult>(
-                    pathTemplate = "/Users/$currentUserId/Items",
-                    queryParameters = mapOf(
-                        "ParentId" to albumId.toString(),
-                        "IncludeItemTypes" to BaseItemKind.AUDIO.serialName,
-                        "Fields" to "MediaSources,OfficialRating,Tags",
-                        "SortBy" to "ParentIndexNumber,IndexNumber,SortName",
-                        "SortOrder" to "Ascending"
-                    )
-                ).content
+                    albumDeferred.await() to tracksDeferred.await()
+                }
 
                 android.util.Log.d("JellyfinManager", "Fetched ${tracksResult.items.size} tracks for ${albumDto.name}")
 
@@ -1010,73 +1212,74 @@ data class JellyfinHomeTopPick(
                 val resolvedArtistId = primaryArtist?.id
                 val trackTitlesLower = tracks.map { it.title.lowercase().trim() }.toSet()
 
-                // 1. Music Videos from this album
-                val albumMusicVideos = if (resolvedArtistId != null) {
-                    val videosRes = currentApi.get<BaseItemDtoQueryResult>(
-                        pathTemplate = "/Users/$currentUserId/Items",
-                        queryParameters = mapOf(
-                            "UserId" to currentUserId.toString(),
-                            "ArtistIds" to resolvedArtistId.toString(),
-                            "IncludeItemTypes" to BaseItemKind.MUSIC_VIDEO.serialName,
-                            "Recursive" to "true",
-                            "Fields" to "PrimaryImageAspectRatio,ProductionYear,OfficialRating,Tags",
-                            "Limit" to "25"
-                        )
-                    ).content
+                // Fetch Music Videos and More by [Artist] IN PARALLEL
+                val (albumMusicVideos, moreByArtist) = if (resolvedArtistId != null) {
+                    coroutineScope {
+                        val videosDeferred = async {
+                            runCatching {
+                                currentApi.get<BaseItemDtoQueryResult>(
+                                    pathTemplate = "/Users/$currentUserId/Items",
+                                    queryParameters = mapOf(
+                                        "UserId" to currentUserId.toString(),
+                                        "ArtistIds" to resolvedArtistId.toString(),
+                                        "IncludeItemTypes" to BaseItemKind.MUSIC_VIDEO.serialName,
+                                        "Recursive" to "true",
+                                        "Fields" to "PrimaryImageAspectRatio,ProductionYear,OfficialRating,Tags",
+                                        "Limit" to "25"
+                                    )
+                                ).content.items
+                                    .filter { item ->
+                                        item.albumId == albumId ||
+                                                item.album.equals(albumDto.name, ignoreCase = true) ||
+                                                (item.name != null && item.name!!.lowercase().trim() in trackTitlesLower)
+                                    }
+                                    .map { item ->
+                                        val hasImg = !item.imageTags.isNullOrEmpty()
+                                        JellyfinMusicVideo(
+                                            id = item.id,
+                                            title = item.name ?: "Music Video",
+                                            artist = item.artists?.joinToString(" & ") ?: artistName,
+                                            year = item.productionYear?.toString() ?: "",
+                                            imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
+                                            isExplicit = resolveIsExplicit(item)
+                                        )
+                                    }
+                            }.getOrDefault(emptyList())
+                        }
 
-                    videosRes.items
-                        .filter { item ->
-                            item.albumId == albumId ||
-                                    item.album.equals(albumDto.name, ignoreCase = true) ||
-                                    (item.name != null && item.name!!.lowercase().trim() in trackTitlesLower)
+                        val moreDeferred = async {
+                            runCatching {
+                                currentApi.get<BaseItemDtoQueryResult>(
+                                    pathTemplate = "/Users/$currentUserId/Items",
+                                    queryParameters = mapOf(
+                                        "UserId" to currentUserId.toString(),
+                                        "AlbumArtistIds" to resolvedArtistId.toString(),
+                                        "IncludeItemTypes" to BaseItemKind.MUSIC_ALBUM.serialName,
+                                        "Recursive" to "true",
+                                        "Fields" to "PrimaryImageAspectRatio,OfficialRating,ProductionYear,Tags",
+                                        "SortBy" to "ProductionYear,SortName",
+                                        "SortOrder" to "Descending",
+                                        "Limit" to "15"
+                                    )
+                                ).content.items
+                                    .filter { it.id != albumId }
+                                    .map { item ->
+                                        val hasImg = !item.imageTags.isNullOrEmpty()
+                                        JellyfinAlbum(
+                                            id = item.id,
+                                            title = item.name ?: "Unknown Album",
+                                            artist = item.albumArtist ?: artistName,
+                                            imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
+                                            isExplicit = resolveIsExplicit(item)
+                                        )
+                                    }
+                            }.getOrDefault(emptyList())
                         }
-                        .map { item ->
-                            val hasImg = !item.imageTags.isNullOrEmpty()
-                            val explicit = resolveIsExplicit(item)
-                            JellyfinMusicVideo(
-                                id = item.id,
-                                title = item.name ?: "Music Video",
-                                artist = item.artists?.joinToString(" & ") ?: artistName,
-                                year = item.productionYear?.toString() ?: "",
-                                imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
-                                isExplicit = explicit
-                            )
-                        }
+
+                        videosDeferred.await() to moreDeferred.await()
+                    }
                 } else {
-                    emptyList()
-                }
-
-                // 2. More by [Artist]
-                val moreByArtist = if (resolvedArtistId != null) {
-                    val moreRes = currentApi.get<BaseItemDtoQueryResult>(
-                        pathTemplate = "/Users/$currentUserId/Items",
-                        queryParameters = mapOf(
-                            "UserId" to currentUserId.toString(),
-                            "AlbumArtistIds" to resolvedArtistId.toString(),
-                            "IncludeItemTypes" to BaseItemKind.MUSIC_ALBUM.serialName,
-                            "Recursive" to "true",
-                            "Fields" to "PrimaryImageAspectRatio,OfficialRating,ProductionYear,Tags",
-                            "SortBy" to "ProductionYear,SortName",
-                            "SortOrder" to "Descending",
-                            "Limit" to "15"
-                        )
-                    ).content
-
-                    moreRes.items
-                        .filter { it.id != albumId }
-                        .map { item ->
-                            val hasImg = !item.imageTags.isNullOrEmpty()
-                            val explicit = resolveIsExplicit(item)
-                            JellyfinAlbum(
-                                id = item.id,
-                                title = item.name ?: "Unknown Album",
-                                artist = item.albumArtist ?: artistName,
-                                imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
-                                isExplicit = explicit
-                            )
-                        }
-                } else {
-                    emptyList()
+                    emptyList<JellyfinMusicVideo>() to emptyList<JellyfinAlbum>()
                 }
 
                 JellyfinAlbumDetail(
@@ -1165,7 +1368,7 @@ data class JellyfinHomeTopPick(
         forceNetwork: Boolean = false
     ): JellyfinPlaylistDetail? =
         LocalSnapshotCache.getOrFetch(
-            key = "playlist_detail_v2_$playlistId",
+            key = "playlist_detail_v3_$playlistId",
             forceNetwork = forceNetwork
         ) {
             fetchPlaylistDetailsFromNetwork(playlistId)
@@ -1180,39 +1383,39 @@ data class JellyfinHomeTopPick(
             val token = currentApi.accessToken ?: ""
 
             try {
-                val playlistResult = currentApi.get<BaseItemDtoQueryResult>(
-                    pathTemplate = "/Users/$currentUserId/Items",
-                    queryParameters = mapOf(
-                        "Ids" to playlistId.toString(),
-                        "Fields" to "PrimaryImageAspectRatio,OfficialRating,Overview"
-                    )
-                ).content
-                val playlistDto = playlistResult.items.firstOrNull() ?: return@withContext null
+                val (playlistDto, tracksResult) = coroutineScope {
+                    val playlistDeferred = async {
+                        currentApi.get<org.jellyfin.sdk.model.api.BaseItemDto>(
+                            pathTemplate = "/Items/$playlistId",
+                            queryParameters = mapOf(
+                                "userId" to currentUserId.toString(),
+                                "Fields" to "Overview,DateLastMediaAdded,DateCreated"
+                            )
+                        ).content
+                    }
 
-                val tracksResult = currentApi.get<BaseItemDtoQueryResult>(
-                    pathTemplate = "/Playlists/$playlistId/Items",
-                    queryParameters = mapOf(
-                        "UserId" to currentUserId.toString(),
-                        "Fields" to "MediaSources,Tags,OfficialRating,PrimaryImageAspectRatio"
-                    )
-                ).content
+
+                    val tracksDeferred = async {
+                        currentApi.get<BaseItemDtoQueryResult>(
+                            pathTemplate = "/Playlists/$playlistId/Items",
+                            queryParameters = mapOf(
+                                "UserId" to currentUserId.toString(),
+                                "Fields" to "Tags,OfficialRating,PrimaryImageAspectRatio,DateCreated"
+                            )
+                        ).content
+                    }
+
+                    playlistDeferred.await() to tracksDeferred.await()
+                }
+
+                val localTrackQuality = if (LibrarySyncManager.isReady()) {
+                    LibrarySyncManager.dao().getAllTracksOnce()
+                        .associateBy { it.id.lowercase() }
+                } else emptyMap()
 
                 val playableTracks = tracksResult.items.map { item ->
-                    val source = item.mediaSources?.firstOrNull()
-                    val audioStream = source?.mediaStreams?.firstOrNull {
-                        it.type == org.jellyfin.sdk.model.api.MediaStreamType.AUDIO
-                    }
-                    val (lossless, qualityLabel) = formatAudioQuality(
-                        container = source?.container,
-                        codec = audioStream?.codec,
-                        profile = audioStream?.profile,
-                        channelLayout = audioStream?.channelLayout,
-                        channels = audioStream?.channels,
-                        bitDepth = audioStream?.bitDepth,
-                        sampleRate = audioStream?.sampleRate,
-                        bitRate = audioStream?.bitRate
-                    )
-                    val trackExplicit = resolveIsExplicit(item)
+                    val cachedTrack = localTrackQuality[item.id.toString().lowercase()]
+                    val trackExplicit = resolveIsExplicit(item) || (cachedTrack?.isExplicit == true)
                     val artId = item.albumId ?: item.id
                     val artUrl = "${currentApi.baseUrl}/Items/$artId/Images/Primary?api_key=$token"
 
@@ -1221,9 +1424,10 @@ data class JellyfinHomeTopPick(
                         title = item.name ?: "Unknown Track",
                         artist = formatArtistList(item.artists).ifEmpty { item.albumArtist ?: "Unknown Artist" },
                         albumTitle = item.album ?: playlistDto.name ?: "Playlist",
+                        albumId = item.albumId,
                         imageUrl = artUrl,
-                        isLossless = lossless,
-                        losslessLabel = qualityLabel,
+                        isLossless = cachedTrack?.isLossless ?: false,
+                        losslessLabel = cachedTrack?.losslessLabel,
                         isExplicit = trackExplicit
                     )
                 }
@@ -1239,11 +1443,56 @@ data class JellyfinHomeTopPick(
                 val countLabel = "${playableTracks.size} ${if (playableTracks.size == 1) "song" else "songs"}"
                 val summary = if (totalSeconds > 0L) "$countLabel, ${formatAlbumRuntime(totalSeconds)}" else countLabel
 
+                val localUpdatedMs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    ?.getLong("playlist_updated_$playlistId", 0L) ?: 0L
+
+                val serverModifiedMs = runCatching {
+                    val baseUrl = currentApi.baseUrl?.trimEnd('/') ?: return@runCatching 0L
+                    val conn = (java.net.URL("$baseUrl/Items/$playlistId?userId=$currentUserId").openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        setRequestProperty("Authorization", buildMediaBrowserAuthHeader(token))
+                        setRequestProperty("Accept", "application/json")
+                        connectTimeout = 4000
+                        readTimeout = 4000
+                    }
+                    val body = if (conn.responseCode in 200..299) {
+                        conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    } else null
+                    conn.disconnect()
+
+                    if (!body.isNullOrBlank()) {
+                        val json = org.json.JSONObject(body)
+                        val rawDate = json.optString("DateModified")
+                            .ifBlank { json.optString("DateLastSaved") }
+                            .ifBlank { json.optString("DateCreated") }
+                        if (rawDate.isNotBlank()) {
+                            java.time.Instant.parse(rawDate).toEpochMilli()
+                        } else 0L
+                    } else 0L
+                }.getOrDefault(0L)
+
+                val dtoFallbackMs = (playlistDto.dateLastMediaAdded ?: playlistDto.dateCreated)
+                    ?.atZone(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli() ?: 0L
+
+                val bestUpdatedMs = maxOf(localUpdatedMs, serverModifiedMs, dtoFallbackMs)
+
+                val lastUpdatedText = if (bestUpdatedMs > 0L) {
+                    formatRelativeUpdatedTime(
+                        java.time.LocalDateTime.ofInstant(
+                            java.time.Instant.ofEpochMilli(bestUpdatedMs),
+                            java.time.ZoneOffset.UTC
+                        )
+                    )
+                } else {
+                    "Just Updated"
+                }
+
                 JellyfinPlaylistDetail(
                     id = playlistDto.id,
                     title = playlistDto.name ?: "Playlist",
                     imageUrl = coverUrl,
                     summaryText = summary,
+                    lastUpdatedText = lastUpdatedText,
                     overview = playlistDto.overview ?: "",
                     tracks = playableTracks
                 )
@@ -1330,6 +1579,9 @@ data class JellyfinHomeTopPick(
                             title = item.name ?: "Unknown Track",
                             artist = formatArtistList(item.artists).ifEmpty { item.albumArtist ?: "Unknown Artist" },
                             albumTitle = item.album ?: "Single",
+                            albumId = item.albumId,
+                            discNumber = item.parentIndexNumber ?: 1,
+                            trackNumber = item.indexNumber ?: 1,
                             imageUrl = artUrl,
                             isLossless = lossless,
                             losslessLabel = qualityLabel,
@@ -1773,6 +2025,725 @@ data class JellyfinHomeTopPick(
         )
     }
 
+    private suspend fun fetchArtistDetailsFromNetwork(
+        artistId: UUID?,
+        artistName: String
+    ): JellyfinArtistDetail? =
+        withContext(Dispatchers.IO) {
+            val currentApi = api ?: return@withContext null
+            val currentUserId = userId ?: return@withContext null
+            val token = currentApi.accessToken ?: ""
+
+            try {
+                // Resolve ID first ONLY when artistId wasn't passed; otherwise fire ALL 7 requests in 1 single parallel wave
+                val resolvedId = artistId ?: run {
+                    currentApi.get<BaseItemDtoQueryResult>(
+                        pathTemplate = "/Users/$currentUserId/Items",
+                        queryParameters = mapOf(
+                            "userId" to currentUserId.toString(),
+                            "SearchTerm" to artistName,
+                            "IncludeItemTypes" to BaseItemKind.MUSIC_ARTIST.serialName,
+                            "Recursive" to "true",
+                            "Limit" to "1"
+                        )
+                    ).content.items.firstOrNull()?.id ?: return@withContext null
+                }
+
+                coroutineScope {
+                    val artistDeferred = async {
+                        currentApi.get<org.jellyfin.sdk.model.api.BaseItemDto>(
+                            pathTemplate = "/Items/$resolvedId",
+                            queryParameters = mapOf("userId" to currentUserId.toString())
+                        ).content
+                    }
+
+                    val albumsDeferred = async {
+                        currentApi.get<BaseItemDtoQueryResult>(
+                            pathTemplate = "/Users/$currentUserId/Items",
+                            queryParameters = mapOf(
+                                "UserId" to currentUserId.toString(),
+                                "AlbumArtistIds" to resolvedId.toString(),
+                                "IncludeItemTypes" to BaseItemKind.MUSIC_ALBUM.serialName,
+                                "Recursive" to "true",
+                                "EnableUserData" to "true",
+                                "Fields" to "PrimaryImageAspectRatio,OfficialRating,ProductionYear,PremiereDate,UserData,Tags,Overview,Genres",
+                                "SortBy" to "PremiereDate,ProductionYear,SortName",
+                                "SortOrder" to "Descending"
+                            )
+                        ).content.items
+                    }
+
+                    val topSongsDeferred = async {
+                        currentApi.get<BaseItemDtoQueryResult>(
+                            pathTemplate = "/Users/$currentUserId/Items",
+                            queryParameters = mapOf(
+                                "AlbumArtistIds" to resolvedId.toString(),
+                                "IncludeItemTypes" to BaseItemKind.AUDIO.serialName,
+                                "Recursive" to "true",
+                                "Fields" to "Tags,OfficialRating,ProductionYear",
+                                "SortBy" to "PlayCount,SortName",
+                                "SortOrder" to "Descending",
+                                "Limit" to "30"
+                            )
+                        ).content.items
+                    }
+
+                    val featuredTracksDeferred = async {
+                        currentApi.get<BaseItemDtoQueryResult>(
+                            pathTemplate = "/Users/$currentUserId/Items",
+                            queryParameters = mapOf(
+                                "UserId" to currentUserId.toString(),
+                                "ArtistIds" to resolvedId.toString(),
+                                "IncludeItemTypes" to BaseItemKind.AUDIO.serialName,
+                                "Recursive" to "true",
+                                "Fields" to "OfficialRating,ProductionYear",
+                                "Limit" to "40"
+                            )
+                        ).content.items
+                    }
+
+                    val videosDeferred = async {
+                        currentApi.get<BaseItemDtoQueryResult>(
+                            pathTemplate = "/Users/$currentUserId/Items",
+                            queryParameters = mapOf(
+                                "UserId" to currentUserId.toString(),
+                                "ArtistIds" to resolvedId.toString(),
+                                "IncludeItemTypes" to BaseItemKind.MUSIC_VIDEO.serialName,
+                                "Recursive" to "true",
+                                "Fields" to "PrimaryImageAspectRatio,OfficialRating,ProductionYear,Tags",
+                                "SortBy" to "ProductionYear,SortName",
+                                "SortOrder" to "Descending",
+                                "Limit" to "15"
+                            )
+                        ).content.items
+                    }
+
+                    val playlistsDeferred = async {
+                        val cleanArtist = artistName.trim()
+                        currentApi.get<BaseItemDtoQueryResult>(
+                            pathTemplate = "/Users/$currentUserId/Items",
+                            queryParameters = mapOf(
+                                "UserId" to currentUserId.toString(),
+                                "Tags" to "ARTIST: $cleanArtist|ARTIST:$cleanArtist",
+                                "IncludeItemTypes" to BaseItemKind.PLAYLIST.serialName,
+                                "Recursive" to "true",
+                                "Fields" to "PrimaryImageAspectRatio,OfficialRating,ChildCount,Tags",
+                                "Limit" to "25"
+                            )
+                        ).content.items
+                    }
+
+                    val similarDeferred = async {
+                        runCatching {
+                            currentApi.get<BaseItemDtoQueryResult>(
+                                pathTemplate = "/Artists/$resolvedId/Similar",
+                                queryParameters = mapOf(
+                                    "UserId" to currentUserId.toString(),
+                                    "Fields" to "PrimaryImageAspectRatio",
+                                    "Limit" to "15"
+                                )
+                            ).content.items
+                        }.getOrDefault(emptyList())
+                    }
+
+                    val artistDto = artistDeferred.await()
+                    val resolvedName = (artistDto.name ?: artistName).trim()
+                    val albumItems = albumsDeferred.await()
+                    val songItems = topSongsDeferred.await()
+                    val featuredTrackItems = featuredTracksDeferred.await()
+                    val videoItems = videosDeferred.await()
+                    val playlistItems = playlistsDeferred.await()
+                    val similarItems = similarDeferred.await()
+                    val albums = albumItems.map { item ->
+                        val hasImg = !item.imageTags.isNullOrEmpty()
+                        val yearSuffix = item.productionYear?.toString() ?: ""
+                        val tags = item.tags ?: emptyList()
+
+                        val category = when {
+                            tags.any {
+                                it.equals("RELEASETYPE:COMPILATION", ignoreCase = true) ||
+                                        it.equals("RELEASETYPE:SOUNDTRACK", ignoreCase = true)
+                            } -> ReleaseCategory.COMPILATION_SOUNDTRACK
+                            tags.any { it.equals("RELEASETYPE:MIXTAPE", ignoreCase = true) } -> ReleaseCategory.MIXTAPE
+                            tags.any {
+                                it.equals("RELEASETYPE:SINGLE", ignoreCase = true) ||
+                                        it.equals("RELEASETYPE:EP", ignoreCase = true)
+                            } -> ReleaseCategory.SINGLE_EP
+                            else -> ReleaseCategory.ALBUM
+                        }
+
+                        JellyfinAlbum(
+                            id = item.id,
+                            title = item.name ?: "Unknown Album",
+                            artist = yearSuffix.ifEmpty { item.albumArtist ?: resolvedName },
+                            imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
+                            isFavorite = item.userData?.isFavorite == true,
+                            isEssential = resolveIsEssential(tags),
+                            isExplicit = resolveIsExplicit(item),
+                            overview = item.overview ?: "",
+                            releaseCategory = category
+                        )
+                    }
+
+                    fun topTrackRank(tags: List<String>?): Int {
+                        val rankTag = tags?.firstOrNull {
+                            it.startsWith("TopTracks:", ignoreCase = true)
+                        } ?: return Int.MAX_VALUE
+                        return rankTag.substringAfter(":").trim().toIntOrNull() ?: Int.MAX_VALUE
+                    }
+
+                    val topSongs = songItems
+                        .asSequence()
+                        .filter { item ->
+                            item.albumArtists?.any { it.id == resolvedId || it.name.equals(resolvedName, ignoreCase = true) } == true ||
+                                    item.albumArtist.equals(resolvedName, ignoreCase = true) ||
+                                    item.albumArtist?.split(",", "&", ";")?.any { it.trim().equals(resolvedName, ignoreCase = true) } == true
+                        }
+                        .withIndex()
+                        .sortedWith(
+                            compareBy(
+                                { topTrackRank(it.value.tags) },
+                                { it.index }
+                            )
+                        )
+                        .map { it.value }
+                        .take(25)
+                        .map { item ->
+                            val albumName = item.album ?: "Single"
+                            val yearStr = item.productionYear?.toString()
+                            val albumAndYear = if (yearStr != null) "$albumName · $yearStr" else albumName
+                            val artItemId = item.albumId ?: item.id
+                            JellyfinArtistSong(
+                                id = item.id,
+                                title = item.name ?: "Unknown Track",
+                                artist = item.artists?.joinToString(", ") ?: resolvedName,
+                                albumTitle = albumName,
+                                albumAndYear = albumAndYear,
+                                imageUrl = "${currentApi.baseUrl}/Items/$artItemId/Images/Primary?api_key=$token",
+                                isLossless = false,
+                                losslessLabel = null,
+                                isExplicit = resolveIsExplicit(item)
+                            )
+                        }
+                        .toList()
+                    val primaryAlbumIds = albums.map { it.id }.toSet()
+                    val appearsOnAlbums = featuredTrackItems
+                        .filter { it.albumId != null && it.albumId !in primaryAlbumIds }
+                        .distinctBy { it.albumId }
+                        .take(15)
+                        .map { track ->
+                            val albId = track.albumId!!
+                            JellyfinAlbum(
+                                id = albId,
+                                title = track.album ?: "Unknown Album",
+                                artist = track.albumArtist ?: track.artists?.firstOrNull() ?: "Various Artists",
+                                imageUrl = "${currentApi.baseUrl}/Items/$albId/Images/Primary?api_key=$token",
+                                isExplicit = resolveIsExplicit(track)
+                            )
+                        }
+                    val musicVideos = videoItems.map { item ->
+                        val hasImg = !item.imageTags.isNullOrEmpty()
+                        JellyfinMusicVideo(
+                            id = item.id,
+                            title = item.name ?: "Music Video",
+                            artist = item.artists?.joinToString(" & ") ?: resolvedName,
+                            year = item.productionYear?.toString() ?: "",
+                            imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
+                            isExplicit = resolveIsExplicit(item)
+                        )
+                    }
+                    val artistPlaylists = playlistItems
+                        .filterNot { isHomeOnlyPlaylist(it.tags) }
+                        .filter { item ->
+                            item.tags?.any { tag ->
+                                tag.startsWith("ARTIST:", ignoreCase = true) &&
+                                        tag.substringAfter(':').trim().equals(resolvedName, ignoreCase = true)
+                            } == true
+                        }
+                        .take(10)
+                        .map { item ->
+                            val hasImg = !item.imageTags.isNullOrEmpty()
+                            JellyfinPlaylist(
+                                id = item.id,
+                                title = item.name ?: "Playlist",
+                                songCount = item.childCount ?: 0,
+                                imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null
+                            )
+                        }
+                    val cachedArtistIds = if (LibrarySyncManager.isReady()) {
+                        LibrarySyncManager.dao().getAllArtistsOnce().map { it.id.lowercase() }.toSet()
+                    } else emptySet()
+                    val filteredSimilar = similarItems
+                        .filter {
+                            it.id != resolvedId &&
+                                    (cachedArtistIds.isEmpty() || it.id.toString().lowercase() in cachedArtistIds)
+                        }
+                        .distinctBy { it.name?.lowercase() ?: it.id.toString() }
+                        .take(12)
+                        .map { item ->
+                            val hasImg = !item.imageTags.isNullOrEmpty()
+                            JellyfinArtist(
+                                id = item.id,
+                                name = item.name ?: "Artist",
+                                imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null
+                            )
+                        }
+                    val heroUrl = when {
+                        !artistDto.backdropImageTags.isNullOrEmpty() ->
+                            "${currentApi.baseUrl}/Items/$resolvedId/Images/Backdrop/0?api_key=$token"
+                        !artistDto.imageTags.isNullOrEmpty() ->
+                            "${currentApi.baseUrl}/Items/$resolvedId/Images/Primary?api_key=$token"
+                        else -> null
+                    }
+                    val logoTag = artistDto.imageTags?.get(ImageType.LOGO)
+                    val logoUrl = if (logoTag != null) {
+                        "${currentApi.baseUrl}/Items/$resolvedId/Images/Logo?tag=$logoTag&api_key=$token"
+                    } else null
+                    val birthDateText = artistDto.premiereDate?.let { dt ->
+                        val monthName = dt.month.name.lowercase().replaceFirstChar { it.uppercase() }
+                        "${dt.dayOfMonth} $monthName ${dt.year}"
+                    }
+                    val isFav = artistDto.userData?.isFavorite ?: syncTrackFavoriteStatus(resolvedId)
+                    if (isFav) favoriteTrackIds.add(resolvedId) else favoriteTrackIds.remove(resolvedId)
+
+                    JellyfinArtistDetail(
+                        id = resolvedId,
+                        name = resolvedName,
+                        heroImageUrl = heroUrl,
+                        logoImageUrl = logoUrl,
+                        bio = artistDto.overview ?: "",
+                        genres = artistDto.genres ?: emptyList(),
+                        originLocation = artistDto.productionLocations?.firstOrNull(),
+                        birthDateText = birthDateText,
+                        isFavorite = isFav,
+                        topSongs = topSongs,
+                        albums = albums,
+                        appearsOnAlbums = appearsOnAlbums,
+                        musicVideos = musicVideos,
+                        artistPlaylists = artistPlaylists,
+                        similarArtists = filteredSimilar
+                    )
+                }
+            } catch (e: Throwable) {
+                android.util.Log.e("JellyfinManager", "Error fetching artist details", e)
+                null
+            }
+        }
+
+    suspend fun getArtistCoreDetails(
+        artistId: UUID?,
+        artistName: String
+    ): JellyfinArtistDetail? =
+        withContext(Dispatchers.IO) {
+            val currentApi = api ?: return@withContext null
+            val currentUserId = userId ?: return@withContext null
+            val token = currentApi.accessToken ?: ""
+
+            try {
+                val resolvedId = artistId ?: run {
+                    currentApi.get<BaseItemDtoQueryResult>(
+                        pathTemplate = "/Users/$currentUserId/Items",
+                        queryParameters = mapOf(
+                            "userId" to currentUserId.toString(),
+                            "SearchTerm" to artistName,
+                            "IncludeItemTypes" to BaseItemKind.MUSIC_ARTIST.serialName,
+                            "Recursive" to "true",
+                            "Limit" to "1"
+                        )
+                    ).content.items.firstOrNull()?.id ?: return@withContext null
+                }
+
+                coroutineScope {
+                    val artistDeferred = async {
+                        currentApi.get<org.jellyfin.sdk.model.api.BaseItemDto>(
+                            pathTemplate = "/Items/$resolvedId",
+                            queryParameters = mapOf("userId" to currentUserId.toString())
+                        ).content
+                    }
+
+                    val albumsDeferred = async {
+                        currentApi.get<BaseItemDtoQueryResult>(
+                            pathTemplate = "/Users/$currentUserId/Items",
+                            queryParameters = mapOf(
+                                "UserId" to currentUserId.toString(),
+                                "AlbumArtistIds" to resolvedId.toString(),
+                                "IncludeItemTypes" to BaseItemKind.MUSIC_ALBUM.serialName,
+                                "Recursive" to "true",
+                                "EnableUserData" to "true",
+                                "Fields" to "PrimaryImageAspectRatio,OfficialRating,ProductionYear,PremiereDate,UserData,Tags,Overview,Genres",
+                                "SortBy" to "PremiereDate,ProductionYear,SortName",
+                                "SortOrder" to "Descending"
+                            )
+                        ).content.items
+                    }
+
+                    val topSongsDeferred = async {
+                        currentApi.get<BaseItemDtoQueryResult>(
+                            pathTemplate = "/Users/$currentUserId/Items",
+                            queryParameters = mapOf(
+                                "AlbumArtistIds" to resolvedId.toString(),
+                                "IncludeItemTypes" to BaseItemKind.AUDIO.serialName,
+                                "Recursive" to "true",
+                                "Fields" to "Tags,OfficialRating,ProductionYear",
+                                "SortBy" to "PlayCount,SortName",
+                                "SortOrder" to "Descending",
+                                "Limit" to "30"
+                            )
+                        ).content.items
+                    }
+
+                    val artistDto = artistDeferred.await()
+                    val resolvedName = (artistDto.name ?: artistName).trim()
+                    val albumItems = albumsDeferred.await()
+                    val songItems = topSongsDeferred.await()
+
+                    val albums = albumItems.map { item ->
+                        val hasImg = !item.imageTags.isNullOrEmpty()
+                        val yearSuffix = item.productionYear?.toString() ?: ""
+                        val tags = item.tags ?: emptyList()
+
+                        val category = when {
+                            tags.any {
+                                it.equals("RELEASETYPE:COMPILATION", ignoreCase = true) ||
+                                        it.equals("RELEASETYPE:SOUNDTRACK", ignoreCase = true)
+                            } -> ReleaseCategory.COMPILATION_SOUNDTRACK
+                            tags.any { it.equals("RELEASETYPE:MIXTAPE", ignoreCase = true) } -> ReleaseCategory.MIXTAPE
+                            tags.any {
+                                it.equals("RELEASETYPE:SINGLE", ignoreCase = true) ||
+                                        it.equals("RELEASETYPE:EP", ignoreCase = true)
+                            } -> ReleaseCategory.SINGLE_EP
+                            else -> ReleaseCategory.ALBUM
+                        }
+
+                        JellyfinAlbum(
+                            id = item.id,
+                            title = item.name ?: "Unknown Album",
+                            artist = yearSuffix.ifEmpty { item.albumArtist ?: resolvedName },
+                            imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
+                            isFavorite = item.userData?.isFavorite == true,
+                            isEssential = resolveIsEssential(tags),
+                            isExplicit = resolveIsExplicit(item),
+                            overview = item.overview ?: "",
+                            releaseCategory = category
+                        )
+                    }
+
+                    fun topTrackRank(tags: List<String>?): Int {
+                        val rankTag = tags?.firstOrNull {
+                            it.startsWith("TopTracks:", ignoreCase = true)
+                        } ?: return Int.MAX_VALUE
+                        return rankTag.substringAfter(":").trim().toIntOrNull() ?: Int.MAX_VALUE
+                    }
+
+                    val topSongs = songItems
+                        .asSequence()
+                        .filter { item ->
+                            item.albumArtists?.any { it.id == resolvedId || it.name.equals(resolvedName, ignoreCase = true) } == true ||
+                                    item.albumArtist.equals(resolvedName, ignoreCase = true) ||
+                                    item.albumArtist?.split(",", "&", ";")?.any { it.trim().equals(resolvedName, ignoreCase = true) } == true
+                        }
+                        .withIndex()
+                        .sortedWith(compareBy({ topTrackRank(it.value.tags) }, { it.index }))
+                        .map { it.value }
+                        .take(25)
+                        .map { item ->
+                            val albumName = item.album ?: "Single"
+                            val yearStr = item.productionYear?.toString()
+                            val albumAndYear = if (yearStr != null) "$albumName · $yearStr" else albumName
+                            val artItemId = item.albumId ?: item.id
+
+                            JellyfinArtistSong(
+                                id = item.id,
+                                title = item.name ?: "Unknown Track",
+                                artist = item.artists?.joinToString(", ") ?: resolvedName,
+                                albumTitle = albumName,
+                                albumAndYear = albumAndYear,
+                                imageUrl = "${currentApi.baseUrl}/Items/$artItemId/Images/Primary?api_key=$token",
+                                isLossless = false,
+                                losslessLabel = null,
+                                isExplicit = resolveIsExplicit(item)
+                            )
+                        }
+                        .toList()
+
+                    val heroUrl = when {
+                        !artistDto.backdropImageTags.isNullOrEmpty() ->
+                            "${currentApi.baseUrl}/Items/$resolvedId/Images/Backdrop/0?api_key=$token"
+                        !artistDto.imageTags.isNullOrEmpty() ->
+                            "${currentApi.baseUrl}/Items/$resolvedId/Images/Primary?api_key=$token"
+                        else -> null
+                    }
+
+                    val logoTag = artistDto.imageTags?.get(ImageType.LOGO)
+                    val logoUrl = if (logoTag != null) {
+                        "${currentApi.baseUrl}/Items/$resolvedId/Images/Logo?tag=$logoTag&api_key=$token"
+                    } else null
+
+                    val birthDateText = artistDto.premiereDate?.let { dt ->
+                        val monthName = dt.month.name.lowercase().replaceFirstChar { it.uppercase() }
+                        "${dt.dayOfMonth} $monthName ${dt.year}"
+                    }
+
+                    val isFav = artistDto.userData?.isFavorite == true
+                    if (isFav) favoriteTrackIds.add(resolvedId) else favoriteTrackIds.remove(resolvedId)
+
+                    val combinedGenres = (
+                            resolveItemGenres(artistDto) +
+                                    albumItems.flatMap { resolveItemGenres(it) }
+                            ).distinctBy { it.lowercase() }
+
+                    JellyfinArtistDetail(
+                        id = resolvedId,
+                        name = resolvedName,
+                        heroImageUrl = heroUrl,
+                        logoImageUrl = logoUrl,
+                        bio = artistDto.overview ?: "",
+                        genres = combinedGenres,
+                        originLocation = artistDto.productionLocations?.firstOrNull(),
+                        birthDateText = birthDateText,
+                        isFavorite = isFav,
+                        topSongs = topSongs,
+                        albums = albums
+                    )
+                }
+            } catch (e: Throwable) {
+                android.util.Log.e("JellyfinManager", "Error fetching core artist details", e)
+                null
+            }
+        }
+
+    data class JellyfinArtistExtras(
+        val appearsOnAlbums: List<JellyfinAlbum> = emptyList(),
+        val musicVideos: List<JellyfinMusicVideo> = emptyList(),
+        val artistPlaylists: List<JellyfinPlaylist> = emptyList(),
+        val similarArtists: List<JellyfinArtist> = emptyList()
+    )
+
+    suspend fun getArtistExtras(
+        resolvedId: UUID,
+        resolvedName: String,
+        primaryAlbumIds: Set<UUID>,
+        genres: List<String>,
+        forceNetwork: Boolean = false
+    ): JellyfinArtistExtras =
+        LocalSnapshotCache.getOrFetch(
+            key = "artist_extras_v1_$resolvedId",
+            forceNetwork = forceNetwork
+        ) {
+            fetchArtistExtrasFromNetwork(resolvedId, resolvedName, primaryAlbumIds, genres)
+        } ?: JellyfinArtistExtras()
+
+    private suspend fun fetchArtistExtrasFromNetwork(
+        resolvedId: UUID,
+        resolvedName: String,
+        primaryAlbumIds: Set<UUID>,
+        genres: List<String>
+    ): JellyfinArtistExtras = withContext(Dispatchers.IO) {
+        val currentApi = api ?: return@withContext JellyfinArtistExtras()
+        val currentUserId = userId ?: return@withContext JellyfinArtistExtras()
+        val token = currentApi.accessToken ?: ""
+
+        coroutineScope {
+            // 1. Appears On: Check local Room tracks first (0ms), fallback to lightweight network query
+            val appearsOnDeferred = async {
+                val localAppears = if (LibrarySyncManager.isReady()) {
+                    val dao = LibrarySyncManager.dao()
+                    val matchingTracks = dao.getTracksByArtistLocal(resolvedName)
+                        .filter { track ->
+                            track.artist.split(",", "&").any { it.trim().equals(resolvedName, ignoreCase = true) }
+                        }
+                    val primaryTitles = primaryAlbumIds.map { it.toString().lowercase() }.toSet()
+                    val allAlbumsByTitle = dao.getAllAlbumsOnce()
+                        .filter { it.id.lowercase() !in primaryTitles && !it.artistName.equals(resolvedName, ignoreCase = true) }
+                        .associateBy { it.title.lowercase().trim() }
+
+                    matchingTracks
+                        .mapNotNull { t -> allAlbumsByTitle[t.albumTitle.lowercase().trim()] }
+                        .distinctBy { it.id }
+                        .take(15)
+                        .mapNotNull { alb ->
+                            runCatching {
+                                JellyfinAlbum(
+                                    id = UUID.fromString(alb.id),
+                                    title = alb.title,
+                                    artist = alb.artistName,
+                                    imageUrl = alb.imageUrl,
+                                    isExplicit = alb.isExplicit
+                                )
+                            }.getOrNull()
+                        }
+                } else emptyList()
+
+                if (localAppears.isNotEmpty()) return@async localAppears
+
+                runCatching {
+                    currentApi.get<BaseItemDtoQueryResult>(
+                        pathTemplate = "/Users/$currentUserId/Items",
+                        queryParameters = mapOf(
+                            "UserId" to currentUserId.toString(),
+                            "ArtistIds" to resolvedId.toString(),
+                            "IncludeItemTypes" to BaseItemKind.AUDIO.serialName,
+                            "Recursive" to "true",
+                            "Fields" to "OfficialRating",
+                            "Limit" to "35"
+                        )
+                    ).content.items
+                        .filter { it.albumId != null && it.albumId !in primaryAlbumIds }
+                        .distinctBy { it.albumId }
+                        .take(15)
+                        .map { track ->
+                            val albId = track.albumId!!
+                            JellyfinAlbum(
+                                id = albId,
+                                title = track.album ?: "Unknown Album",
+                                artist = track.albumArtist ?: track.artists?.firstOrNull() ?: "Various Artists",
+                                imageUrl = "${currentApi.baseUrl}/Items/$albId/Images/Primary?api_key=$token",
+                                isExplicit = resolveIsExplicit(track)
+                            )
+                        }
+                }.getOrDefault(emptyList())
+            }
+
+            // 2. Music Videos
+            val videosDeferred = async {
+                runCatching {
+                    currentApi.get<BaseItemDtoQueryResult>(
+                        pathTemplate = "/Users/$currentUserId/Items",
+                        queryParameters = mapOf(
+                            "UserId" to currentUserId.toString(),
+                            "ArtistIds" to resolvedId.toString(),
+                            "IncludeItemTypes" to BaseItemKind.MUSIC_VIDEO.serialName,
+                            "Recursive" to "true",
+                            "Fields" to "PrimaryImageAspectRatio,OfficialRating,ProductionYear,Tags",
+                            "SortBy" to "ProductionYear,SortName",
+                            "SortOrder" to "Descending",
+                            "Limit" to "15"
+                        )
+                    ).content.items.map { item ->
+                        val hasImg = !item.imageTags.isNullOrEmpty()
+                        JellyfinMusicVideo(
+                            id = item.id,
+                            title = item.name ?: "Music Video",
+                            artist = item.artists?.joinToString(" & ") ?: resolvedName,
+                            year = item.productionYear?.toString() ?: "",
+                            imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
+                            isExplicit = resolveIsExplicit(item)
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            }
+
+            // 3. Artist Playlists (Strictly ARTIST: <Name>)
+            val playlistsDeferred = async {
+                runCatching {
+                    currentApi.get<BaseItemDtoQueryResult>(
+                        pathTemplate = "/Users/$currentUserId/Items",
+                        queryParameters = mapOf(
+                            "UserId" to currentUserId.toString(),
+                            "Tags" to "ARTIST: $resolvedName|ARTIST:$resolvedName",
+                            "IncludeItemTypes" to BaseItemKind.PLAYLIST.serialName,
+                            "Recursive" to "true",
+                            "Fields" to "PrimaryImageAspectRatio,OfficialRating,ChildCount,Tags",
+                            "Limit" to "20"
+                        )
+                    ).content.items
+                        .filterNot { isHomeOnlyPlaylist(it.tags) }
+                        .filter { item ->
+                            item.tags?.any { tag ->
+                                tag.startsWith("ARTIST:", ignoreCase = true) &&
+                                        tag.substringAfter(':').trim().equals(resolvedName, ignoreCase = true)
+                            } == true
+                        }
+                        .take(10)
+                        .map { item ->
+                            val hasImg = !item.imageTags.isNullOrEmpty()
+                            JellyfinPlaylist(
+                                id = item.id,
+                                title = item.name ?: "Playlist",
+                                songCount = item.childCount ?: 0,
+                                imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null
+                            )
+                        }
+                }.getOrDefault(emptyList())
+            }
+
+            // 4. Similar Artists: Try /Similar with a 1.8s timeout, fallback immediately to fast Genre-matched Album Artists
+            val similarDeferred = async {
+                val cachedArtistIds = if (LibrarySyncManager.isReady()) {
+                    LibrarySyncManager.dao().getAllArtistsOnce().map { it.id.lowercase() }.toSet()
+                } else emptySet()
+
+                val directSimilar = kotlinx.coroutines.withTimeoutOrNull(600L) {
+                    runCatching {
+                        currentApi.get<BaseItemDtoQueryResult>(
+                            pathTemplate = "/Artists/$resolvedId/Similar",
+                            queryParameters = mapOf(
+                                "UserId" to currentUserId.toString(),
+                                "Fields" to "PrimaryImageAspectRatio",
+                                "Limit" to "15"
+                            )
+                        ).content.items
+                    }.getOrDefault(emptyList())
+                }.orEmpty()
+                    .filter {
+                        it.id != resolvedId &&
+                                (cachedArtistIds.isEmpty() || it.id.toString().lowercase() in cachedArtistIds)
+                    }
+
+                val combined = if (genres.isEmpty()) {
+                    directSimilar
+                } else {
+                    val cleanGenres = genres
+                        .map { it.substringAfter(':').substringAfter('=').trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinctBy { it.lowercase() }
+                        .take(4)
+
+                    val genreArtists = coroutineScope {
+                        cleanGenres.map { singleGenre ->
+                            async {
+                                runCatching {
+                                    currentApi.get<BaseItemDtoQueryResult>(
+                                        pathTemplate = "/Artists/AlbumArtists",
+                                        queryParameters = mapOf(
+                                            "UserId" to currentUserId.toString(),
+                                            "Genres" to singleGenre,
+                                            "Fields" to "PrimaryImageAspectRatio",
+                                            "SortBy" to "Random",
+                                            "Limit" to "30"
+                                        )
+                                    ).content.items
+                                }.getOrDefault(emptyList())
+                            }
+                        }.flatMap { it.await() }
+                    }
+                    (directSimilar + genreArtists)
+                }
+                combined
+                    .filter {
+                        it.id != resolvedId &&
+                                (cachedArtistIds.isEmpty() || it.id.toString().lowercase() in cachedArtistIds)
+                    }
+                    .distinctBy { it.name?.lowercase() ?: it.id.toString() }
+                    .shuffled()
+                    .take(12)
+                    .map { item ->
+                        val hasImg = !item.imageTags.isNullOrEmpty()
+                        JellyfinArtist(
+                            id = item.id,
+                            name = item.name ?: "Artist",
+                            imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null
+                        )
+                    }
+            }
+            JellyfinArtistExtras(
+                appearsOnAlbums = appearsOnDeferred.await(),
+                musicVideos = videosDeferred.await(),
+                artistPlaylists = playlistsDeferred.await(),
+                similarArtists = similarDeferred.await()
+            )
+        }
+    }
     suspend fun getArtistDetails(
         artistId: UUID?,
         artistName: String,
@@ -1784,390 +2755,26 @@ data class JellyfinHomeTopPick(
         ) {
             fetchArtistDetailsFromNetwork(artistId, artistName)
         }
-
-    private suspend fun fetchArtistDetailsFromNetwork(
-        artistId: UUID?,
-        artistName: String
-    ): JellyfinArtistDetail? =
+    suspend fun syncTrackFavoriteStatus(itemId: UUID): Boolean =
         withContext(Dispatchers.IO) {
-            val currentApi = api ?: return@withContext null
-            val currentUserId = userId ?: return@withContext null
-            val token = currentApi.accessToken ?: ""
-
-            try {
-                // 1. Resolve Artist DTO (by ID if available, otherwise by name)
-                val artistQuery = if (artistId != null) {
-                    mapOf(
-                        "Ids" to artistId.toString(),
-                        "Fields" to "Overview,Genres,OfficialRating,PremiereDate,ProductionLocations,BackdropImageTags,PrimaryImageAspectRatio"
-                    )
-                } else {
-                    mapOf(
-                        "SearchTerm" to artistName,
-                        "IncludeItemTypes" to BaseItemKind.MUSIC_ARTIST.serialName,
-                        "Recursive" to "true",
-                        "Fields" to "Overview,Genres,OfficialRating,PremiereDate,ProductionLocations,BackdropImageTags,PrimaryImageAspectRatio",
-                        "Limit" to "1"
-                    )
-                }
-
-                val artistResult = currentApi.get<BaseItemDtoQueryResult>(
-                    pathTemplate = "/Users/$currentUserId/Items",
-                    queryParameters = artistQuery
-                ).content
-
-                val artistDto = artistResult.items.firstOrNull() ?: return@withContext null
-                val resolvedId = artistDto.id
-
-                // Prefer Backdrop image for the tall hero banner, fallback to Primary artist photo
-                val heroUrl = when {
-                    !artistDto.backdropImageTags.isNullOrEmpty() ->
-                        "${currentApi.baseUrl}/Items/$resolvedId/Images/Backdrop/0?api_key=$token"
-                    !artistDto.imageTags.isNullOrEmpty() ->
-                        "${currentApi.baseUrl}/Items/$resolvedId/Images/Primary?api_key=$token"
-                    else -> null
-                }
-
-                val logoTag = artistDto.imageTags?.get(ImageType.LOGO)
-                val logoUrl = if (logoTag != null) {
-                    "${currentApi.baseUrl}/Items/$resolvedId/Images/Logo?tag=$logoTag&api_key=$token"
-                } else null
-
-                // 2. Fetch Artist's Albums sorted by exact release date (PremiereDate, then ProductionYear)
-                val albumsResult = currentApi.get<BaseItemDtoQueryResult>(
-                    pathTemplate = "/Users/$currentUserId/Items",
+            val currentApi = api ?: return@withContext (itemId in favoriteTrackIds)
+            val currentUserId = userId ?: return@withContext (itemId in favoriteTrackIds)
+            runCatching {
+                val dto = currentApi.get<org.jellyfin.sdk.model.api.BaseItemDto>(
+                    pathTemplate = "/Items/$itemId",
                     queryParameters = mapOf(
-                        "UserId" to currentUserId.toString(),
-                        "AlbumArtistIds" to resolvedId.toString(),
-                        "IncludeItemTypes" to BaseItemKind.MUSIC_ALBUM.serialName,
-                        "Recursive" to "true",
-                        "EnableUserData" to "true",
-                        "Fields" to "PrimaryImageAspectRatio,OfficialRating,ProductionYear,PremiereDate,UserData,Tags,Overview,ChildCount,Genres",
-                        "SortBy" to "PremiereDate,ProductionYear,SortName",
-                        "SortOrder" to "Descending"
+                        "userId" to currentUserId.toString()
                     )
                 ).content
-
-
-
-                val albums = albumsResult.items.map { item ->
-                    val hasImg = !item.imageTags.isNullOrEmpty()
-                    val yearSuffix = item.productionYear?.toString() ?: ""
-                    val explicit = resolveIsExplicit(item)
-                    val tags = item.tags ?: emptyList()
-
-                    val category = when {
-                        tags.any {
-                            it.equals("RELEASETYPE:COMPILATION", ignoreCase = true) ||
-                                    it.equals("RELEASETYPE:SOUNDTRACK", ignoreCase = true)
-                        } -> ReleaseCategory.COMPILATION_SOUNDTRACK
-
-                        tags.any {
-                            it.equals("RELEASETYPE:MIXTAPE", ignoreCase = true)
-                        } -> ReleaseCategory.MIXTAPE
-
-                        tags.any {
-                            it.equals("RELEASETYPE:SINGLE", ignoreCase = true) ||
-                                    it.equals("RELEASETYPE:EP", ignoreCase = true)
-                        } -> ReleaseCategory.SINGLE_EP
-
-                        else -> ReleaseCategory.ALBUM
-                    }
-
-                    JellyfinAlbum(
-                        id = item.id,
-                        title = item.name ?: "Unknown Album",
-                        artist = yearSuffix.ifEmpty { item.albumArtist ?: artistDto.name ?: artistName },
-                        imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
-                        isFavorite = item.userData?.isFavorite == true,
-                        isEssential = resolveIsEssential(tags),
-                        isExplicit = explicit,
-                        overview = item.overview ?: "",
-                        releaseCategory = category
-                    )
-                }
-
-                // 3. Fetch Artist's Top Songs (strictly where this artist is the Album Artist, prioritizing TopTracks:1..5 tags)
-                val targetArtistName = (artistDto.name ?: artistName).trim()
-                val songsResult = currentApi.get<BaseItemDtoQueryResult>(
-                    pathTemplate = "/Users/$currentUserId/Items",
-                    queryParameters = mapOf(
-                        "AlbumArtistIds" to resolvedId.toString(),
-                        "IncludeItemTypes" to BaseItemKind.AUDIO.serialName,
-                        "Recursive" to "true",
-                        "Fields" to "MediaSources,Tags,OfficialRating,ProductionYear",
-                        "SortBy" to "PlayCount,SortName",
-                        "SortOrder" to "Descending",
-                        "Limit" to "150"
-                    )
-                ).content
-
-                fun topTrackRank(tags: List<String>?): Int {
-                    val rankTag = tags?.firstOrNull {
-                        it.startsWith("TopTracks:", ignoreCase = true)
-                    } ?: return Int.MAX_VALUE
-                    return rankTag.substringAfter(":").trim().toIntOrNull() ?: Int.MAX_VALUE
-                }
-
-                val sortedSongItems = songsResult.items
-                    .filter { item ->
-                        item.albumArtists?.any { it.id == resolvedId || it.name.equals(targetArtistName, ignoreCase = true) } == true ||
-                                item.albumArtist.equals(targetArtistName, ignoreCase = true) ||
-                                item.albumArtist?.split(",", "&", ";")?.any { it.trim().equals(targetArtistName, ignoreCase = true) } == true
-                    }
-                    .withIndex()
-                    .sortedWith(
-                        compareBy<IndexedValue<org.jellyfin.sdk.model.api.BaseItemDto>>(
-                            { topTrackRank(it.value.tags) },
-                            { it.index }
-                        )
-                    )
-                    .map { it.value }
-                    .take(25)
-
-                val topSongs = sortedSongItems.map { item ->
-                    val source = item.mediaSources?.firstOrNull()
-                    val audioStream = source?.mediaStreams?.firstOrNull {
-                        it.type == org.jellyfin.sdk.model.api.MediaStreamType.AUDIO
-                    }
-                    val (lossless, qualityLabel) = formatAudioQuality(
-                        container = source?.container,
-                        codec = audioStream?.codec,
-                        profile = audioStream?.profile,
-                        channelLayout = audioStream?.channelLayout,
-                        channels = audioStream?.channels,
-                        bitDepth = audioStream?.bitDepth,
-                        sampleRate = audioStream?.sampleRate,
-                        bitRate = audioStream?.bitRate
-                    )
-                    val trackExplicit = resolveIsExplicit(item)
-                    val albumName = item.album ?: "Single"
-                    val yearStr = item.productionYear?.toString()
-                    val albumAndYear = if (yearStr != null) "$albumName · $yearStr" else albumName
-
-                    val artItemId = item.albumId ?: item.id
-                    val artUrl = "${currentApi.baseUrl}/Items/$artItemId/Images/Primary?api_key=$token"
-
-                    JellyfinArtistSong(
-                        id = item.id,
-                        title = item.name ?: "Unknown Track",
-                        artist = item.artists?.joinToString(", ") ?: artistDto.name ?: artistName,
-                        albumTitle = albumName,
-                        albumAndYear = albumAndYear,
-                        imageUrl = artUrl,
-                        isLossless = lossless,
-                        losslessLabel = qualityLabel,
-                        isExplicit = trackExplicit
-                    )
-                }
-
-                val primaryAlbumIds = albums.map { it.id }.toSet()
-
-                // 4. Appears On (Find all AUDIO tracks featuring this artist, then resolve their non-primary albums)
-                val featuredTracksResult = currentApi.get<BaseItemDtoQueryResult>(
-                    pathTemplate = "/Users/$currentUserId/Items",
-                    queryParameters = mapOf(
-                        "UserId" to currentUserId.toString(),
-                        "ArtistIds" to resolvedId.toString(),
-                        "IncludeItemTypes" to BaseItemKind.AUDIO.serialName,
-                        "Recursive" to "true",
-                        "Limit" to "100"
-                    )
-                ).content
-
-                val featuredAlbumIds = featuredTracksResult.items
-                    .mapNotNull { it.albumId }
-                    .distinct()
-                    .filter { !primaryAlbumIds.contains(it) }
-                    .take(20)
-
-                val appearsOnAlbums = if (featuredAlbumIds.isNotEmpty()) {
-                    val appearsOnResult = currentApi.get<BaseItemDtoQueryResult>(
-                        pathTemplate = "/Users/$currentUserId/Items",
-                        queryParameters = mapOf(
-                            "UserId" to currentUserId.toString(),
-                            "Ids" to featuredAlbumIds.joinToString(","),
-                            "Fields" to "PrimaryImageAspectRatio,OfficialRating,ProductionYear,Tags",
-                            "SortBy" to "ProductionYear,SortName",
-                            "SortOrder" to "Descending"
-                        )
-                    ).content
-
-                    appearsOnResult.items.map { item ->
-                        val hasImg = !item.imageTags.isNullOrEmpty()
-                        val explicit = resolveIsExplicit(item)
-                        JellyfinAlbum(
-                            id = item.id,
-                            title = item.name ?: "Unknown Album",
-                            artist = item.albumArtist ?: item.artists?.firstOrNull() ?: "Various Artists",
-                            imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
-                            isExplicit = explicit
-                        )
-                    }
-                } else {
-                    emptyList()
-                }
-
-                // Music Videos
-                val videosResult: BaseItemDtoQueryResult = currentApi.get<BaseItemDtoQueryResult>(
-                    pathTemplate = "/Users/$currentUserId/Items",
-                    queryParameters = mapOf(
-                        "UserId" to currentUserId.toString(),
-                        "ArtistIds" to resolvedId.toString(),
-                        "IncludeItemTypes" to BaseItemKind.MUSIC_VIDEO.serialName,
-                        "Recursive" to "true",
-                        "Fields" to "PrimaryImageAspectRatio,OfficialRating,ProductionYear,Tags",
-                        "SortBy" to "ProductionYear,SortName",
-                        "SortOrder" to "Descending",
-                        "Limit" to "15"
-                    )
-                ).content
-
-                val musicVideos = videosResult.items.map { item ->
-                    val hasImg = !item.imageTags.isNullOrEmpty()
-                    val explicit = resolveIsExplicit(item)
-                    JellyfinMusicVideo(
-                        id = item.id,
-                        title = item.name ?: "Music Video",
-                        artist = item.artists?.joinToString(" & ") ?: artistDto.name ?: artistName,
-                        year = item.productionYear?.toString() ?: "",
-                        imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
-                        isExplicit = explicit
-                    )
-                }
-
-                // 5. Artist Playlists (Playlists matching artist name or featuring the artist)
-                val playlistsResult: BaseItemDtoQueryResult = currentApi.get<BaseItemDtoQueryResult>(
-                    pathTemplate = "/Users/$currentUserId/Items",
-                    queryParameters = mapOf(
-                        "UserId" to currentUserId.toString(),
-                        "SearchTerm" to (artistDto.name ?: artistName),
-                        "IncludeItemTypes" to BaseItemKind.PLAYLIST.serialName,
-                        "Recursive" to "true",
-                        "Fields" to "PrimaryImageAspectRatio,OfficialRating,ChildCount,Tags",
-                        "Limit" to "15"
-                    )
-                ).content
-
-                val artistPlaylists = playlistsResult.items
-                    .filterNot { isHomeOnlyPlaylist(it.tags) }
-                    .take(10)
-                    .map { item ->
-                    val hasImg = !item.imageTags.isNullOrEmpty()
-                    JellyfinPlaylist(
-                        id = item.id,
-                        title = item.name ?: "Playlist",
-                        songCount = item.childCount ?: 0,
-                        imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null
-                    )
-                }
-
-                // 7. Similar Artists (Strictly Album Artists, consistent across all artists)
-                val albumArtistsResult = currentApi.get<BaseItemDtoQueryResult>(
-                    pathTemplate = "/Artists/AlbumArtists",
-                    queryParameters = mapOf(
-                        "UserId" to currentUserId.toString(),
-                        "Fields" to "PrimaryImageAspectRatio,Genres"
-                    )
-                ).content
-                val albumArtistIds = albumArtistsResult.items.map { it.id }.toSet()
-                val albumArtistNames = albumArtistsResult.items.mapNotNull { it.name?.lowercase() }.toSet()
-
-                val similarResult = currentApi.get<BaseItemDtoQueryResult>(
-                    pathTemplate = "/Artists/$resolvedId/Similar",
-                    queryParameters = mapOf(
-                        "UserId" to currentUserId.toString(),
-                        "Fields" to "PrimaryImageAspectRatio",
-                        "Limit" to "100"
-                    )
-                ).content
-
-                val directSimilar = similarResult.items.filter {
-                    it.id != resolvedId &&
-                            (it.id in albumArtistIds || it.name?.lowercase() in albumArtistNames)
-                }
-
-                val combinedSimilar = if (directSimilar.size >= 4) {
-                    directSimilar
-                } else {
-                    val effectiveGenres = (
-                            (artistDto.genres ?: emptyList()) +
-                                    albumsResult.items.flatMap { it.genres ?: emptyList() }
-                            ).distinct()
-
-                    val genreMatches = if (effectiveGenres.isNotEmpty()) {
-                        currentApi.get<BaseItemDtoQueryResult>(
-                            pathTemplate = "/Artists/AlbumArtists",
-                            queryParameters = mapOf(
-                                "UserId" to currentUserId.toString(),
-                                "Genres" to effectiveGenres.joinToString(","),
-                                "Fields" to "PrimaryImageAspectRatio",
-                                "Limit" to "20"
-                            )
-                        ).content.items
-                    } else {
-                        emptyList()
-                    }
-                    (directSimilar + genreMatches)
-                }
-
-                val similarArtists = combinedSimilar
-                    .filter {
-                        it.id != resolvedId &&
-                                (it.id in albumArtistIds || it.name?.lowercase() in albumArtistNames)
-                    }
-                    .distinctBy { it.name?.lowercase() ?: it.id.toString() }
-                    .take(12)
-                    .map { item ->
-                        val canonicalArtist = albumArtistsResult.items.firstOrNull {
-                            it.id == item.id || it.name.equals(item.name, ignoreCase = true)
-                        } ?: item
-                        val hasImg = !canonicalArtist.imageTags.isNullOrEmpty()
-                        JellyfinArtist(
-                            id = canonicalArtist.id,
-                            name = canonicalArtist.name ?: "Artist",
-                            imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${canonicalArtist.id}/Images/Primary?api_key=$token" else null
-                        )
-                    }
-
-                val birthDateText = artistDto.premiereDate?.let { dt ->
-                    val monthName = dt.month.name.lowercase().replaceFirstChar { it.uppercase() }
-                    "${dt.dayOfMonth} $monthName ${dt.year}"
-                }
-
-                JellyfinArtistDetail(
-                    id = resolvedId,
-                    name = artistDto.name ?: artistName,
-                    heroImageUrl = heroUrl,
-                    logoImageUrl = logoUrl,
-                    bio = artistDto.overview ?: "",
-                    genres = artistDto.genres ?: emptyList(),
-                    originLocation = artistDto.productionLocations?.firstOrNull(),
-                    birthDateText = birthDateText,
-                    topSongs = topSongs,
-                    albums = albums,
-                    appearsOnAlbums = appearsOnAlbums,
-                    musicVideos = musicVideos,
-                    artistPlaylists = artistPlaylists,
-                    similarArtists = similarArtists
-                )
-            } catch (e: Throwable) {
-                android.util.Log.e("JellyfinManager", "Error fetching artist details", e)
-                null
-            }
+                val isFav = dto.userData?.isFavorite == true
+                if (isFav) favoriteTrackIds.add(itemId) else favoriteTrackIds.remove(itemId)
+                isFav
+            }.getOrDefault(itemId in favoriteTrackIds)
         }
-    private val favoriteTrackIds = mutableSetOf<UUID>()
-
-    fun isTrackFavorite(itemId: UUID): Boolean = itemId in favoriteTrackIds
-
-    suspend fun toggleTrackFavorite(itemId: UUID): Boolean {
-        val nextFav = itemId !in favoriteTrackIds
-        val ok = setFavorite(itemId, nextFav)
-        if (ok) {
-            if (nextFav) favoriteTrackIds.add(itemId) else favoriteTrackIds.remove(itemId)
-        }
+    fun isTrackFavorite(itemId: UUID): Boolean {
         return itemId in favoriteTrackIds
     }
+
     suspend fun setFavorite(itemId: UUID, isFavorite: Boolean): Boolean =
         withContext(Dispatchers.IO) {
             val currentApi = api ?: return@withContext false
@@ -2175,13 +2782,11 @@ data class JellyfinHomeTopPick(
             val baseUrl = currentApi.baseUrl?.trimEnd('/') ?: return@withContext false
             val token = currentApi.accessToken ?: return@withContext false
 
-            fun sendFavoriteRequest(endpointUrl: String): Int {
-                val url = java.net.URL(endpointUrl)
-                val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+            runCatching {
+                val endpoint = "$baseUrl/UserFavoriteItems/$itemId?userId=$currentUserId"
+                val conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = if (isFavorite) "POST" else "DELETE"
                     val authHeader = buildMediaBrowserAuthHeader(token)
-                    setRequestProperty("X-Emby-Token", token)
-                    setRequestProperty("X-Emby-Authorization", authHeader)
                     setRequestProperty("Authorization", authHeader)
                     setRequestProperty("Accept", "application/json")
                     if (isFavorite) {
@@ -2192,42 +2797,28 @@ data class JellyfinHomeTopPick(
                 val code = conn.responseCode
                 if (code !in 200..299) {
                     val err = conn.errorStream?.bufferedReader()?.readText()
-                    android.util.Log.e("JellyfinManager", "Favorite failed ($endpointUrl) HTTP $code: $err")
+                    android.util.Log.e("JellyfinManager", "setFavorite HTTP $code: $err")
                 }
                 conn.disconnect()
-                return code
-            }
 
-            try {
-                // 1. Try Jellyfin 10.9+ endpoint first
-                val v109Code = sendFavoriteRequest("$baseUrl/UserFavoriteItems/$itemId?userId=$currentUserId")
-                if (v109Code in 200..299) return@withContext true
-
-                // 2. Fallback to Jellyfin 10.8 endpoint
-                val v108Code = sendFavoriteRequest("$baseUrl/Users/$currentUserId/FavoriteItems/$itemId")
-                v108Code in 200..299
-            } catch (e: Throwable) {
-                android.util.Log.e("JellyfinManager", "Error updating favorite status", e)
+                if (code in 200..299) {
+                    if (isFavorite) favoriteTrackIds.add(itemId) else favoriteTrackIds.remove(itemId)
+                    true
+                } else {
+                    false
+                }
+            }.getOrElse { e ->
+                android.util.Log.e("JellyfinManager", "setFavorite exception", e)
                 false
             }
         }
-    suspend fun syncTrackFavoriteStatus(itemId: UUID): Boolean =
-        withContext(Dispatchers.IO) {
-            val currentApi = api ?: return@withContext (itemId in favoriteTrackIds)
-            val currentUserId = userId ?: return@withContext (itemId in favoriteTrackIds)
-            runCatching {
-                val res = currentApi.get<BaseItemDtoQueryResult>(
-                    pathTemplate = "/Users/$currentUserId/Items",
-                    queryParameters = mapOf(
-                        "Ids" to itemId.toString(),
-                        "EnableUserData" to "true"
-                    )
-                ).content
-                val isFav = res.items.firstOrNull()?.userData?.isFavorite == true
-                if (isFav) favoriteTrackIds.add(itemId) else favoriteTrackIds.remove(itemId)
-                isFav
-            }.getOrDefault(itemId in favoriteTrackIds)
-        }
+
+    suspend fun toggleTrackFavorite(itemId: UUID): Boolean {
+        val currentlyFav = isTrackFavorite(itemId)
+        val newFav = !currentlyFav
+        val success = setFavorite(itemId, newFav)
+        return if (success) newFav else currentlyFav
+    }
 
     suspend fun getNewTabContent(
         forceNetwork: Boolean = false
@@ -2789,6 +3380,7 @@ data class JellyfinHomeTopPick(
                     queryParameters = mapOf(
                         "IncludeItemTypes" to BaseItemKind.PLAYLIST.serialName,
                         "Recursive" to "true",
+                        "Tags" to "TPFY",
                         "Fields" to "PrimaryImageAspectRatio,OfficialRating,BackdropImageTags,Overview,Genres,Tags,ChildCount",
                         "SortBy" to ItemSortBy.SORT_NAME.serialName,
                         "SortOrder" to SortOrder.ASCENDING.serialName
@@ -2796,9 +3388,8 @@ data class JellyfinHomeTopPick(
                 ).content
 
                 val tpfyItems = result.items.filter { item ->
-                    item.tags?.any { it.equals("TPFY", ignoreCase = true) } == true
+                    item.tags?.any { it == "TPFY" || it.equals("TPFY", ignoreCase = true) } == true
                 }
-
                 // Always place playlist(s) tagged "1st" at the very front
                 val sortedItems = tpfyItems.sortedByDescending { item ->
                     item.tags?.any { it.equals("1st", ignoreCase = true) } == true
@@ -3337,7 +3928,7 @@ data class JellyfinHomeTopPick(
                     pathTemplate = "/Users/$currentUserId/Items",
                     queryParameters = mapOf(
                         "Recursive" to "true",
-                        "Tags" to "Radio",
+                        "Tags" to "RADIO",
                         "Fields" to "PrimaryImageAspectRatio,OfficialRating,Tags,Overview",
                         "SortBy" to ItemSortBy.SORT_NAME.serialName,
                         "SortOrder" to SortOrder.ASCENDING.serialName
@@ -3346,7 +3937,7 @@ data class JellyfinHomeTopPick(
 
                 result.items
                     .filter { item ->
-                        item.tags?.any { it.equals("Radio", ignoreCase = true) } == true
+                        item.tags?.any { it == "RADIO" || it.equals("RADIO", ignoreCase = true) } == true
                     }
                     .map { item ->
                         val hasImg = !item.imageTags.isNullOrEmpty()
@@ -3396,6 +3987,8 @@ data class JellyfinHomeTopPick(
                 conn.disconnect()
 
                 if (code in 200..299) {
+                    appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        ?.edit { putLong("playlist_updated_$playlistId", System.currentTimeMillis()) }
                     // Refresh cached playlist detail and playlist list so song count updates immediately
                     getPlaylistDetails(playlistId, forceNetwork = true)
                     val updatedPlaylists = getPlaylists(forceNetwork = true)

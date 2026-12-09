@@ -78,8 +78,18 @@ fun PlaylistDetailScreen(
     val context = LocalContext.current
 
     LaunchedEffect(playlist.id) {
-        isLoading = true
-        detail = JellyfinManager.getPlaylistDetails(playlist.id)
+        val cached = JellyfinManager.getPlaylistDetails(playlist.id, forceNetwork = false)
+        if (cached != null) {
+            detail = cached
+            isLoading = false
+        } else {
+            isLoading = true
+        }
+
+        val fresh = JellyfinManager.getPlaylistDetails(playlist.id, forceNetwork = true)
+        if (fresh != null) {
+            detail = fresh
+        }
         isLoading = false
     }
 
@@ -225,18 +235,8 @@ fun PlaylistDetailScreen(
                                 )
                             }
                         }
-                        val summaryText = detail?.summaryText ?: ""
-                        if (summaryText.isNotEmpty()) {
-                            Text(
-                                text = summaryText,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.softInk,
-                                modifier = Modifier.padding(top = 2.dp)
-                            )
-                        }
                         Text(
-                            text = "Just Updated",
+                            text = detail?.lastUpdatedText ?: "Just Updated",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.softInk,
@@ -244,7 +244,7 @@ fun PlaylistDetailScreen(
                         )
                     }
                 }
-// 3-Button Action Row: [Shuffle]  [▶ Play]  [↓ Download]
+                // 3-Button Action Row: [Shuffle]  [▶ Play]  [↓ Download]
                 item {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -381,8 +381,14 @@ fun PlaylistDetailScreen(
                     }
                     if (tracks.isNotEmpty()) {
                         item {
+                            val fallbackSummary = "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}"
+                            val footerSummary = if (!downloadedOnly && !detail?.summaryText.isNullOrEmpty()) {
+                                detail!!.summaryText
+                            } else {
+                                fallbackSummary
+                            }
                             Text(
-                                text = "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}",
+                                text = footerSummary,
                                 fontSize = 13.sp,
                                 color = colors.softInk,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp)
@@ -391,7 +397,7 @@ fun PlaylistDetailScreen(
                     }
                 }
             }
-// Static Floating Top Bar: [←] on left, [Share] + [⋮] on right
+            // Static Floating Top Bar: [←] on left, [Share] + [⋮] on right
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,

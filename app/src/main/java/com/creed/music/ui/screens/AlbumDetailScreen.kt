@@ -134,9 +134,31 @@ fun AlbumDetailScreen(
 
     LaunchedEffect(albumId) {
         if (albumId != null) {
-            isLoading = true
-            detail = JellyfinManager.getAlbumDetails(albumId)
-            isFavorite = detail?.isFavorite ?: false
+            // 0. Instant cached snapshot OR local Room database tracklist (0ms)
+            val cached = JellyfinManager.getAlbumDetails(albumId, forceNetwork = false)
+                ?: JellyfinManager.getInstantLocalAlbumDetail(albumId)
+
+            if (cached != null) {
+                detail = cached
+                isFavorite = cached.isFavorite
+                isLoading = false
+            } else {
+                isLoading = true
+                // 1. Fast Core: Render tracklist without waiting for MediaSources/Videos
+                val core = JellyfinManager.getAlbumCoreDetails(albumId)
+                if (core != null) {
+                    detail = core
+                    isFavorite = core.isFavorite
+                    isLoading = false
+                }
+            }
+
+            // 2. Background Full Refresh: Adds Description, Copyright, Music Videos & More by Artist
+            val fresh = JellyfinManager.getAlbumDetails(albumId, forceNetwork = true)
+            if (fresh != null) {
+                detail = fresh
+                isFavorite = fresh.isFavorite
+            }
             isLoading = false
         }
     }
