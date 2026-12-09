@@ -1,38 +1,13 @@
-package com.creed.music
+package com.creed.music.ui.screens.nowplaying
 
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.pm.ActivityInfo
-import android.content.res.Configuration
-import android.view.LayoutInflater
 import androidx.activity.compose.BackHandler
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
-import androidx.compose.runtime.CompositionLocalProvider
-import com.creed.music.ui.theme.LocalAppColors
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import com.creed.music.ui.theme.AppTheme
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.ui.zIndex
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.filled.StayCurrentLandscape
-import androidx.compose.material.icons.filled.StayCurrentPortrait
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.common.Player
-import androidx.media3.common.VideoSize
-import androidx.media3.ui.PlayerView
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -53,7 +28,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -65,9 +39,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -77,8 +50,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.FormatQuote
-import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
@@ -92,25 +65,30 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.SurroundSound
 import androidx.compose.material.icons.outlined.FormatQuote
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -124,8 +102,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -133,25 +109,13 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import java.util.UUID
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.graphics.TransformOrigin
-import kotlin.math.abs
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -161,13 +125,34 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.util.UnstableApi
+import com.creed.music.AnimatedCoverManager
+import com.creed.music.AppSettingsManager
+import com.creed.music.AudioQualityTier
+import com.creed.music.CustomIconPackManager
+import com.creed.music.DownloadManager
+import com.creed.music.JellyfinManager
+import com.creed.music.PackableIcon
+import com.creed.music.PcCastManager
+import com.creed.music.PlayerManager
+import com.creed.music.PlayingTrack
+import com.creed.music.RepeatMode
+import com.creed.music.SingleAnimatedCover
+import com.creed.music.SongMenuManager
+import com.creed.music.StaticOriginalImage
+import com.creed.music.formatArtistString
+import com.creed.music.rememberNowPlayingAdaptiveGradient
+import com.creed.music.ui.theme.AppTheme
+import com.creed.music.ui.theme.LocalAppColors
+import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /* ════════════════════════════════════════════════════════════════════════════
  *  Creed Music Now Playing screen
@@ -175,435 +160,33 @@ import kotlin.time.Duration.Companion.milliseconds
  *  Tweak the constants here if something looks a few dp off on your device.
  * ════════════════════════════════════════════════════════════════════════════ */
 
-private val HPad = 30.dp                       // screen side padding
-private val MiniArtSize = 56.dp                // artwork in the compact header (lyrics / queue)
-private val PillHeight = 35.dp                 // shuffle / repeat / autoplay pills
-private val HistoryHeaderHeight = 60.dp
-private val SectionHeaderHeight = 50.dp
-private val ScreenBackground: Color
+internal val HPad = 30.dp // screen side padding
+internal val MiniArtSize = 56.dp // artwork in the compact header (lyrics / queue)
+internal val PillHeight = 35.dp // shuffle / repeat / autoplay pills
+internal val HistoryHeaderHeight = 60.dp
+internal val SectionHeaderHeight = 50.dp
+internal val ScreenBackground: Color
     @Composable get() = AppTheme.colors.background
-private val Ink: Color
+internal val Ink: Color
     @Composable get() = AppTheme.colors.ink
-private val SoftInk: Color
+internal val SoftInk: Color
     @Composable get() = AppTheme.colors.softInk
-private val FaintInk: Color
+internal val FaintInk: Color
     @Composable get() = AppTheme.colors.faintInk
-private val PillBg: Color
+internal val PillBg: Color
     @Composable get() = AppTheme.colors.pillFill
 
 /** Default background colours (base, light blob, dark blob, mid blob). Pass colours taken from the artwork. */
-
 val DefaultNowPlayingBackground = listOf(
     Color(0xFF85878E),
     Color(0xFFB7B8BB),
     Color(0xFF30323A),
-    Color(0xFF5C5E66)
+    Color(0xFF5C5E66),
 )
-
-/* ───────────────────────────── Public data models ───────────────────────────── */
-
-/** Lightweight row model used by History / Autoplay lists. */
-data class NowPlayingListItem(
-    val id: String,
-    val title: String,
-    val artist: String,
-    val imageUrl: String? = null,
-    val isExplicit: Boolean = false
-)
-
-/** Optional per-word timing (for the karaoke style highlight). `text` should include its trailing space. */
-private val LyricInk: Color
-    @Composable get() = AppTheme.colors.ink
-
-/** `text` keeps its trailing space. `endMs` = -1 means "unknown, use the next word's start". */
-data class LyricWord(val startMs: Long, val text: String, val endMs: Long = -1L)
-
-enum class LyricAlign { Start, Center, End }
-
-data class LyricLine(
-    val startMs: Long,
-    val text: String,
-    val words: List<LyricWord> = emptyList(),
-    /** Long.MAX_VALUE = unknown (LRC); the UI then uses the next line's start. */
-    val endMs: Long = Long.MAX_VALUE,
-    val align: LyricAlign = LyricAlign.Start,
-    /** Small "background vocal" style line, e.g. "(Shine, shine)". */
-    val isBackground: Boolean = false
-)
-
-private val lrcLineTag = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
-private val lrcWordTag = Regex("""<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>""")
-private val lrcOffsetTag = Regex("""^\[offset:([+-]?\d+)]$""", RegexOption.IGNORE_CASE)
-
-private fun matchToMillis(m: MatchResult): Long {
-    val minutes = m.groupValues[1].toLong()
-    val seconds = m.groupValues[2].toLong()
-    val frac = m.groupValues[3]
-    val millis = when (frac.length) {
-        0 -> 0L
-        1 -> frac.toLong() * 100
-        2 -> frac.toLong() * 10
-        else -> frac.take(3).toLong()
-    }
-    return minutes * 60_000L + seconds * 1_000L + millis
-}
-
-/** Parses Enhanced LRC `<mm:ss.xx>` inline word tags into clean text + [LyricWord]s. */
-fun parseEnhancedLrcWords(rawText: String, baseStartMs: Long, offsetMs: Long = 0L): Pair<String, List<LyricWord>> {
-    val wordMatches = lrcWordTag.findAll(rawText).toList()
-    if (wordMatches.isEmpty()) {
-        return rawText.trim() to emptyList()
-    }
-
-    val rawWords = mutableListOf<LyricWord>()
-    val firstStart = wordMatches.first().range.first
-    if (firstStart > 0) {
-        val leading = rawText.substring(0, firstStart)
-        if (leading.isNotBlank()) {
-            rawWords += LyricWord(startMs = baseStartMs, text = leading, endMs = -1L)
-        }
-    }
-
-    for (i in wordMatches.indices) {
-        val m = wordMatches[i]
-        val wStart = (matchToMillis(m) + offsetMs).coerceAtLeast(0L)
-        val textStart = m.range.last + 1
-        val textEnd = if (i < wordMatches.lastIndex) wordMatches[i + 1].range.first else rawText.length
-        val segment = rawText.substring(textStart, textEnd)
-        if (segment.isNotEmpty()) {
-            rawWords += LyricWord(startMs = wStart, text = segment, endMs = -1L)
-        }
-    }
-
-    if (rawWords.isEmpty()) return "" to emptyList()
-
-    val normalized = rawWords.map { it.copy(text = it.text.replace(Regex("\\s+"), " ")) }.toMutableList()
-    normalized[0] = normalized[0].copy(text = normalized[0].text.trimStart())
-    normalized[normalized.lastIndex] = normalized[normalized.lastIndex].copy(text = normalized[normalized.lastIndex].text.trimEnd())
-    val filtered = normalized.filter { it.text.isNotEmpty() }.toMutableList()
-    if (filtered.isEmpty()) return "" to emptyList()
-
-    for (i in 0 until filtered.lastIndex) {
-        val nextStart = filtered[i + 1].startMs
-        if (nextStart > filtered[i].startMs) {
-            filtered[i] = filtered[i].copy(endMs = nextStart)
-        }
-    }
-
-    val cleanText = filtered.joinToString("") { it.text }.trim()
-    return cleanText to filtered
-}
-
-/** Parses standard `.lrc` and Enhanced `.lrc` (`<mm:ss.xx>`) text into [LyricLine]s. */
-fun parseLrc(raw: String): List<LyricLine> {
-    var offsetMs = 0L
-    raw.lineSequence().forEach { line ->
-        val m = lrcOffsetTag.find(line.trim())
-        if (m != null) {
-            offsetMs = m.groupValues[1].toLongOrNull() ?: 0L
-        }
-    }
-
-    val out = mutableListOf<LyricLine>()
-    raw.lineSequence().forEach { line ->
-        val trimmed = line.trim()
-        val tags = lrcLineTag.findAll(trimmed).toList()
-        if (tags.isEmpty()) return@forEach
-        val rawBody = trimmed.substring(tags.last().range.last + 1).trim()
-        if (rawBody.isEmpty()) return@forEach
-
-        tags.forEach { m ->
-            val startMs = (matchToMillis(m) + offsetMs).coerceAtLeast(0L)
-            val deltaMs = if (tags.size > 1) startMs - matchToMillis(tags.first()) else 0L
-            val (cleanText, words) = parseEnhancedLrcWords(rawBody, startMs, offsetMs + deltaMs)
-            if (cleanText.isNotEmpty()) {
-                out += LyricLine(
-                    startMs = startMs,
-                    text = cleanText,
-                    words = words
-                )
-            }
-        }
-    }
-    return out.sortedBy { it.startMs }
-}
-
-private class SpanCtx(val isBg: Boolean, val ignore: Boolean, val beginMs: Long, val endMs: Long) {
-    val text = StringBuilder()
-    var children = 0
-}
-
-/** Which side each singer sits on. 1st agent = centre, 2nd = right, anyone else = left. Tweak to taste. */
-private fun alignForAgentIndex(i: Int) = when (i) {
-    0 -> LyricAlign.Center
-    1 -> LyricAlign.End
-    else -> LyricAlign.Start
-}
-
-/** Reads an attribute by LOCAL name, whatever prefix the file uses (ttm:agent, ttm:role, xml:id ...). */
-private fun XmlPullParser.attr(local: String): String? {
-    for (i in 0 until attributeCount) if (getAttributeName(i) == local) return getAttributeValue(i)
-    return null
-}
-
-fun parseTtml(raw: String): List<LyricLine> {
-    // (paragraph begin, lines of that paragraph) - kept grouped so a bg line stays next to its main line
-    val groups = mutableListOf<Pair<Long, List<LyricLine>>>()
-    try {
-        val factory = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }
-        val parser = factory.newPullParser().apply { setInput(raw.reader()) }
-
-        val agentAlignMap = mutableMapOf<String, LyricAlign>()
-        val personAgents = mutableListOf<String>()
-
-        var inP = false
-        var pBegin = -1L
-        var pEnd = -1L
-        var pAgent: String? = null
-        val plain = StringBuilder()
-        val mainWords = mutableListOf<LyricWord>()
-        val bgWords = mutableListOf<LyricWord>()
-        val stack = mutableListOf<SpanCtx>()
-        var bgDepth = 0
-        var lastList: MutableList<LyricWord>? = null
-
-        fun addTrailingSpace(list: MutableList<LyricWord>?) {
-            if (list.isNullOrEmpty()) return
-            val last = list.last()
-            if (!last.text.last().isWhitespace()) list[list.lastIndex] = last.copy(text = last.text + " ")
-        }
-
-        fun cleanWords(words: List<LyricWord>): List<LyricWord> {
-            if (words.isEmpty()) return words
-            val m = words.map { it.copy(text = it.text.replace(Regex("\\s+"), " ")) }.toMutableList()
-            m[0] = m[0].copy(text = m[0].text.trimStart())
-            m[m.lastIndex] = m[m.lastIndex].copy(text = m[m.lastIndex].text.trimEnd())
-            return m.filter { it.text.isNotEmpty() }
-        }
-
-        var event = parser.eventType
-        while (event != XmlPullParser.END_DOCUMENT) {
-            when (event) {
-                XmlPullParser.START_TAG -> when (parser.name.lowercase()) {
-                    "agent" -> {
-                        val id = parser.attr("id")
-                        val type = parser.attr("type")?.lowercase()
-                        if (!id.isNullOrBlank()) {
-                            if (type == "group" || id.equals("v1000", ignoreCase = true) || id.contains("all", ignoreCase = true)) {
-                                agentAlignMap[id] = LyricAlign.Center
-                            } else {
-                                if (id !in personAgents) personAgents += id
-                                agentAlignMap[id] = if (personAgents.indexOf(id) % 2 == 0) LyricAlign.Start else LyricAlign.End
-                            }
-                        }
-                    }
-                    "p" -> {
-                        inP = true
-                        pBegin = parser.attr("begin")?.let(::parseTtmlTimestamp) ?: -1L
-                        pEnd = parser.attr("end")?.let(::parseTtmlTimestamp) ?: -1L
-                        pAgent = parser.attr("agent")
-                        plain.clear(); mainWords.clear(); bgWords.clear(); stack.clear()
-                        bgDepth = 0; lastList = null
-                    }
-                    "span" -> if (inP) {
-                        stack.lastOrNull()?.let { it.children++ }
-                        val role = parser.attr("role")?.lowercase()
-                        val isBg = role == "x-bg"
-                        if (isBg) bgDepth++
-                        stack += SpanCtx(
-                            isBg = isBg,
-                            ignore = role == "x-translation" || role == "x-roman",
-                            beginMs = parser.attr("begin")?.let(::parseTtmlTimestamp) ?: -1L,
-                            endMs = parser.attr("end")?.let(::parseTtmlTimestamp) ?: -1L
-                        )
-                    }
-                    "br" -> if (inP && stack.isEmpty()) plain.append(' ')
-                }
-
-                XmlPullParser.TEXT -> if (inP) {
-                    val t = parser.text ?: ""
-                    if (t.isBlank()) {
-                        // whitespace between <span>s is the space between words
-                        addTrailingSpace(lastList)
-                    } else {
-                        val top = stack.lastOrNull()
-                        if (top != null) top.text.append(t) else plain.append(t)
-                    }
-                }
-
-                XmlPullParser.END_TAG -> when (parser.name.lowercase()) {
-                    "span" -> if (inP && stack.isNotEmpty()) {
-                        val ctx = stack.removeAt(stack.lastIndex)
-                        if (ctx.isBg) bgDepth--
-                        val isLeaf = ctx.children == 0
-                        val txt = ctx.text.toString()
-                        if (isLeaf && !ctx.ignore && txt.isNotBlank()) {
-                            val begin = ctx.beginMs.takeIf { it >= 0 }
-                                ?: stack.lastOrNull()?.beginMs?.takeIf { it >= 0 }
-                                ?: pBegin.coerceAtLeast(0L)
-                            val target = if (ctx.isBg || bgDepth > 0) bgWords else mainWords
-                            target.add(LyricWord(startMs = begin, text = txt, endMs = ctx.endMs))
-                            lastList = target
-                        }
-                    }
-                    "p" -> if (inP) {
-                        inP = false
-                        val align = when {
-                            pAgent.isNullOrBlank() -> LyricAlign.Start
-                            agentAlignMap.containsKey(pAgent) -> agentAlignMap.getValue(pAgent!!)
-                            pAgent.equals("v1000", ignoreCase = true) -> LyricAlign.Center
-                            else -> {
-                                if (pAgent !in personAgents) personAgents += pAgent!!
-                                if (personAgents.indexOf(pAgent) % 2 == 0) LyricAlign.Start else LyricAlign.End
-                            }
-                        }
-                        val out = mutableListOf<LyricLine>()
-
-                        val bg = cleanWords(bgWords)
-                        if (bg.isNotEmpty()) {
-                            val bgStart = bg.first().startMs
-                            val bgEnd = bg.last().endMs.takeIf { it >= 0 } ?: (bg.last().startMs + 1500)
-                            out += LyricLine(
-                                startMs = bgStart,
-                                text = bg.joinToString("") { it.text },
-                                words = bg,
-                                endMs = bgEnd,
-                                align = align,
-                                isBackground = true
-                            )
-                        }
-
-                        val main = cleanWords(mainWords)
-                        val mainStart = if (pBegin >= 0) pBegin else main.firstOrNull()?.startMs ?: 0L
-                        if (main.isNotEmpty()) {
-                            out += LyricLine(
-                                startMs = mainStart,
-                                text = main.joinToString("") { it.text },
-                                words = main,
-                                endMs = pEnd.takeIf { it >= 0 }
-                                    ?: main.last().endMs.takeIf { it >= 0 }
-                                    ?: Long.MAX_VALUE,
-                                align = align
-                            )
-                        } else {
-                            val line = plain.toString().replace(Regex("\\s+"), " ").trim()
-                            if (line.isNotEmpty()) {
-                                out += LyricLine(
-                                    startMs = mainStart,
-                                    text = line,
-                                    endMs = pEnd.takeIf { it >= 0 } ?: Long.MAX_VALUE,
-                                    align = align
-                                )
-                            }
-                        }
-                        if (out.isNotEmpty()) groups += (mainStart to out)
-                    }
-                }
-            }
-            event = parser.next()
-        }
-    } catch (e: Throwable) {
-        android.util.Log.e("TtmlParser", "Failed to parse TTML lyrics", e)
-    }
-    return groups.sortedBy { it.first }.flatMap { it.second }
-}
-
-private fun parseTtmlTimestamp(raw: String?): Long {
-    if (raw.isNullOrBlank()) return 0L
-    val value = raw.trim()
-    if (value.endsWith("ms", ignoreCase = true)) {
-        return (value.dropLast(2).toDoubleOrNull() ?: 0.0).toLong()
-    }
-    if (value.endsWith("s", ignoreCase = true)) {
-        return ((value.dropLast(1).toDoubleOrNull() ?: 0.0) * 1000.0).toLong()
-    }
-    val parts = value.split(":")
-    return when (parts.size) {
-        3 -> {
-            val h = parts[0].toLongOrNull() ?: 0L
-            val m = parts[1].toLongOrNull() ?: 0L
-            val s = parts[2].toDoubleOrNull() ?: 0.0
-            (h * 3_600_000L) + (m * 60_000L) + (s * 1000.0).toLong()
-        }
-        2 -> {
-            val m = parts[0].toLongOrNull() ?: 0L
-            val s = parts[1].toDoubleOrNull() ?: 0.0
-            (m * 60_000L) + (s * 1000.0).toLong()
-        }
-        else -> ((value.toDoubleOrNull() ?: 0.0) * 1000.0).toLong()
-    }
-}
-
-/** Play history shown in the queue view. Lives outside the composable so it survives closing the screen. */
-object NowPlayingHistory {
-    private const val PREFS_NAME = "now_playing_history_prefs"
-    private const val KEY_ITEMS = "history_items_json"
-    private var appContext: Context? = null
-    private var loaded = false
-
-    val items = mutableStateListOf<NowPlayingListItem>()
-
-    fun init(context: Context) {
-        appContext = context.applicationContext
-        if (loaded) return
-        loaded = true
-        val raw = appContext
-            ?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            ?.getString(KEY_ITEMS, null) ?: return
-
-        runCatching {
-            val arr = org.json.JSONArray(raw)
-            items.clear()
-            for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                items.add(
-                    NowPlayingListItem(
-                        id = obj.getString("id"),
-                        title = obj.getString("title"),
-                        artist = obj.getString("artist"),
-                        imageUrl = obj.optString("imageUrl").takeIf { it.isNotEmpty() },
-                        isExplicit = obj.optBoolean("isExplicit", false)
-                    )
-                )
-            }
-        }
-    }
-
-    private fun save() {
-        val ctx = appContext ?: return
-        val arr = org.json.JSONArray()
-        items.forEach { item ->
-            arr.put(
-                org.json.JSONObject().apply {
-                    put("id", item.id)
-                    put("title", item.title)
-                    put("artist", item.artist)
-                    put("imageUrl", item.imageUrl ?: "")
-                    put("isExplicit", item.isExplicit)
-                }
-            )
-        }
-        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_ITEMS, arr.toString())
-            .apply()
-    }
-
-    fun record(item: NowPlayingListItem) {
-        if (items.lastOrNull()?.id == item.id) return
-        items.add(item)
-        while (items.size > 50) items.removeAt(0)
-        save()
-    }
-
-    fun clear() {
-        items.clear()
-        save()
-    }
-}
 
 private enum class NpMode { Artwork, Lyrics, Queue }
 private enum class QueueSection { History, Continue, Autoplay }
+@Suppress("UnusedPrivateMember", "UNUSED")
 private enum class Glyph { Play, Pause, Rewind, Forward }
 private data class QueueEntry(val item: NowPlayingListItem, val originalIndex: Int)
 private data class PinnedState(val section: QueueSection, val translationY: Float, val cutY: Float)
@@ -628,7 +211,7 @@ fun NowPlayingScreen(
     /** "Similar music will keep playing" suggestions shown when Autoplay is on. */
     autoplayItems: List<NowPlayingListItem> = emptyList(),
     /** No longer used (the background is plain white); kept so existing callers still compile. */
-    backgroundColors: List<Color> = DefaultNowPlayingBackground,
+    @Suppress("UNUSED_PARAMETER") backgroundColors: List<Color> = DefaultNowPlayingBackground,
     onShuffleChanged: (Boolean) -> Unit = {},
     onRepeatChanged: (Boolean) -> Unit = {},
     onAutoplayChanged: (Boolean) -> Unit = {},
@@ -659,7 +242,7 @@ fun NowPlayingScreen(
     val displayAlbum = track?.albumTitle ?: "Queue"
     val displayImageUrl = track?.imageUrl
     val displayIsVideo = track?.isVideo == true
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val isDownloaded =
         remember(track?.id) { track?.id?.let { DownloadManager.isDownloaded(it) } == true }
     val activeStreamBitrate = AppSettingsManager.resolveActiveStreamBitrate(context)
@@ -672,7 +255,7 @@ fun NowPlayingScreen(
             )
 
     val displayLossless =
-        if (isTranscodingActive || isDolbyAtmos) false else (track?.isLossless ?: isLossless)
+        !isTranscodingActive && !isDolbyAtmos && (track?.isLossless ?: isLossless)
     val displayExplicit = track?.isExplicit ?: isExplicit
 
     val qualityBadgeKey: String? = when {
@@ -683,15 +266,15 @@ fun NowPlayingScreen(
         else -> null
     }
 
+    val maxHeBitrate = AudioQualityTier.HIGH_EFFICIENCY.maxBitrate ?: 128_000
     val displayQualityLabel = when {
         isTranscodingActive -> {
-            if (activeStreamBitrate!! <= AudioQualityTier.HIGH_EFFICIENCY.maxBitrate!!) {
+            if (activeStreamBitrate <= maxHeBitrate) {
                 "High Efficiency"
             } else {
                 "High Quality"
             }
         }
-
         isDolbyAtmos -> CustomIconPackManager.getLabel("spatial_audio", "Spatial Audio")
         qualityBadgeKey != null -> CustomIconPackManager.getLabel(
             qualityBadgeKey,
@@ -702,24 +285,20 @@ fun NowPlayingScreen(
 
     val displayQualityDetails = when {
         isTranscodingActive -> {
-            if (activeStreamBitrate!! <= AudioQualityTier.HIGH_EFFICIENCY.maxBitrate!!) {
+            if (activeStreamBitrate <= maxHeBitrate) {
                 "AAC 128 kbps"
             } else {
                 "AAC 256 kbps"
             }
         }
-
-        isDolbyAtmos -> track?.audioDetails ?: "${displayQualityLabel ?: "Spatial Audio"} · Multichannel"
+        isDolbyAtmos -> track.audioDetails ?: "${displayQualityLabel ?: "Spatial Audio"} · Multichannel"
         else -> track?.audioDetails
             ?: if (displayLossless) "16-bit/44.1 kHz Lossless" else "High Efficiency Audio"
     }
 
-
-    // Music videos use the same white background as audio tracks
     val screenBg = ScreenBackground
     var isVideoFullscreen by rememberSaveable { mutableStateOf(false) }
 
-    // System back leaves fullscreen instead of closing the whole player
     BackHandler(enabled = isVideoFullscreen) { isVideoFullscreen = false }
 
     var mode by remember { mutableStateOf(NpMode.Artwork) }
@@ -732,11 +311,10 @@ fun NowPlayingScreen(
         }
     }
 
-
     var isFavourite by remember(track?.id) {
         mutableStateOf(track?.id?.let { JellyfinManager.isTrackFavorite(it) } == true)
     }
-    val favScope = androidx.compose.runtime.rememberCoroutineScope()
+    val favScope = rememberCoroutineScope()
 
     LaunchedEffect(track?.id) {
         val currentId = track?.id ?: return@LaunchedEffect
@@ -760,9 +338,7 @@ fun NowPlayingScreen(
     val autoplayOn = PlayerManager.isAutoplayEnabled
     val fetchedAutoplayTracks = PlayerManager.autoplayQueue
 
-    val effectiveAutoplayItems = if (autoplayItems.isNotEmpty()) {
-        autoplayItems
-    } else {
+    val effectiveAutoplayItems = autoplayItems.ifEmpty {
         fetchedAutoplayTracks.map {
             NowPlayingListItem(
                 id = it.id.toString(),
@@ -802,7 +378,6 @@ fun NowPlayingScreen(
         }
     }
 
-    // Swipe-down to collapse
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -810,15 +385,12 @@ fun NowPlayingScreen(
         dragOffsetY = 0f
     }
     val animatedOffsetY by animateFloatAsState(
-        targetValue = if (isDismissing) dragOffsetY else dragOffsetY,
+        targetValue = dragOffsetY,
         animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
         label = "dismiss_drag"
     )
     val dismissThresholdPx = with(LocalDensity.current) { 90.dp.toPx() }
 
-
-    // Tick at 60fps in Lyrics view for silky word-by-word sweep, 500ms otherwise
-    // Tick at 60fps in Lyrics view for silky word-by-word sweep, 500ms otherwise
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
             PlayerManager.syncProgress()
@@ -826,7 +398,6 @@ fun NowPlayingScreen(
         }
     }
 
-    // Controls slide away while scrolling the lists, come back when scrolling up / reaching the top
     LaunchedEffect(mode) { controlsVisible = true }
     val scrollConnection = remember {
         object : NestedScrollConnection {
@@ -840,21 +411,21 @@ fun NowPlayingScreen(
         }
     }
 
-    // Dark status-bar icons over the white background
     val adaptiveNp = rememberNowPlayingAdaptiveGradient(displayImageUrl)
-    val isDarkTheme = AppTheme.colors.isOledDark || adaptiveNp.isActive
+    val isAdaptiveDark = adaptiveNp.isActive && adaptiveNp.ink == Color.White
+    val isDarkTheme = if (adaptiveNp.isActive) isAdaptiveDark else AppTheme.colors.isOledDark
     val effectiveColors = if (adaptiveNp.isActive) {
         AppTheme.colors.copy(
-            isOledDark = true,
+            isOledDark = isAdaptiveDark,
             background = adaptiveNp.bottomColor,
             surface = adaptiveNp.middleColor,
-            surfaceCard = Color.White.copy(alpha = 0.14f),
+            surfaceCard = adaptiveNp.ink.copy(alpha = if (isAdaptiveDark) 0.14f else 0.07f),
             surfaceGrouped = adaptiveNp.bottomColor.copy(alpha = 0.96f),
             pillFill = adaptiveNp.pillFill,
             ink = adaptiveNp.ink,
             softInk = adaptiveNp.softInk,
             faintInk = adaptiveNp.faintInk,
-            accent = Color.White,
+            accent = adaptiveNp.ink,
             onAccent = adaptiveNp.bottomColor
         )
     } else {
@@ -867,11 +438,11 @@ fun NowPlayingScreen(
         val previous = controller?.isAppearanceLightStatusBars
         controller?.isAppearanceLightStatusBars = !isDarkTheme
         onDispose {
-            if (controller != null && previous != null) controller.isAppearanceLightStatusBars =
-                previous
+            if (controller != null && previous != null) {
+                controller.isAppearanceLightStatusBars = previous
+            }
         }
     }
-
 
     DisposableEffect(Unit) {
         AnimatedCoverManager.isNowPlayingOpen = true
@@ -880,25 +451,25 @@ fun NowPlayingScreen(
         }
     }
 
-
-    // Queue data (only built while the queue view is open)
     val currentIndex = PlayerManager.currentIndex
-    val continueEntries: List<QueueEntry> = if (mode == NpMode.Queue) {
-        queueList.withIndex()
-            .filter { it.index > currentIndex }
-            .map {
-                QueueEntry(
-                    NowPlayingListItem(
-                        id = it.value.id.toString(),
-                        title = it.value.title,
-                        artist = it.value.artist,
-                        imageUrl = it.value.imageUrl,
-                        isExplicit = it.value.isExplicit == true
-                    ),
-                    it.index
-                )
-            }
-    } else emptyList()
+    val continueEntries: List<QueueEntry> = remember(mode, queueList.size, currentIndex, track?.id) {
+        if (mode == NpMode.Queue) {
+            queueList.withIndex()
+                .filter { it.index > currentIndex }
+                .map {
+                    QueueEntry(
+                        NowPlayingListItem(
+                            id = it.value.id.toString(),
+                            title = it.value.title,
+                            artist = it.value.artist,
+                            imageUrl = it.value.imageUrl,
+                            isExplicit = it.value.isExplicit
+                        ),
+                        it.index
+                    )
+                }
+        } else emptyList()
+    }
 
     CompositionLocalProvider(LocalAppColors provides effectiveColors) {
         Box(
@@ -936,21 +507,30 @@ fun NowPlayingScreen(
                     .fillMaxSize()
                     .then(
                         if (adaptiveNp.isActive) {
-                            Modifier.background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        adaptiveNp.topColor,
-                                        adaptiveNp.middleColor,
-                                        adaptiveNp.bottomColor
+                            Modifier
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            adaptiveNp.topColor,
+                                            adaptiveNp.middleColor,
+                                            adaptiveNp.bottomColor
+                                        )
                                     )
                                 )
-                            )
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            adaptiveNp.topColor.copy(alpha = 0.55f),
+                                            Color.Transparent
+                                        ),
+                                        radius = 950f
+                                    )
+                                )
                         } else {
                             Modifier.background(screenBg)
                         }
                     )
             )
-
 
             Column(
                 modifier = Modifier
@@ -963,7 +543,6 @@ fun NowPlayingScreen(
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                    // ── Artwork mode ──
                     Reveal(
                         visible = mode == NpMode.Artwork,
                         enter = fadeIn(tween(300)),
@@ -986,7 +565,6 @@ fun NowPlayingScreen(
                         )
                     }
 
-                    // ── Lyrics / Queue mode (compact header + body) ──
                     Reveal(
                         visible = mode != NpMode.Artwork,
                         enter = fadeIn(tween(300)),
@@ -1086,7 +664,6 @@ fun NowPlayingScreen(
                     }
                 }
 
-                // ── Shared bottom controls ──
                 AnimatedVisibility(
                     visible = controlsVisible || mode == NpMode.Artwork,
                     enter = fadeIn(tween(220)) + expandVertically(tween(260)),
@@ -1125,13 +702,13 @@ fun NowPlayingScreen(
                     badgeKey = qualityBadgeKey,
                     onDismiss = { showQualityDialog = false },
                     onSettingsClick = {
-                        showQualityDialog =
-                            false // (or whatever boolean state controls AudioQualityDialog)
+                        showQualityDialog = false
                         onDismiss()
                         onOpenAudioQualitySettings()
                     }
                 )
             }
+
             if (isVideoFullscreen && displayIsVideo) {
                 VideoFullscreen(
                     player = PlayerManager.exoPlayer,
@@ -1156,7 +733,7 @@ fun NowPlayingScreen(
 
                 ModalBottomSheet(
                     onDismissRequest = { showGoToSheet = false },
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    sheetState = @Suppress("DEPRECATION") rememberModalBottomSheetState(skipPartiallyExpanded = true),
                     containerColor = AppTheme.colors.background,
                     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
                     dragHandle = null
@@ -1168,7 +745,6 @@ fun NowPlayingScreen(
                             .padding(horizontal = 24.dp, vertical = 22.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        // 1. Go to Artist (for every credited artist)
                         artistsToShow.forEach { (artistNameItem, artistIdItem, artistImageUrlItem) ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1222,7 +798,6 @@ fun NowPlayingScreen(
                             }
                         }
 
-                        // 2. Go to Album (hidden when playing a music video)
                         if (!displayIsVideo) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1298,14 +873,10 @@ private fun ArtworkContent(
     onFavouriteClick: () -> Unit,
     onMoreClick: () -> Unit
 ) {
-    // Same dark-on-white styling for audio and video
     val primaryInk = Ink
     val secondaryInk = SoftInk
-    val pillBg = PillBg
-
     val exoPlayer = PlayerManager.exoPlayer
 
-    // Sizes the video box to the video's own aspect ratio (it is not letterboxed into 16:9)
     val videoAspect by animateFloatAsState(
         targetValue = rememberVideoAspectRatio(exoPlayer),
         animationSpec = tween(250),
@@ -1346,7 +917,6 @@ private fun ArtworkContent(
                     .background(if (isVideo) Color.Black else coverColor)
             ) {
                 if (isVideo) {
-                    // While the fullscreen player is up it owns the video surface; hand it back afterwards
                     VideoSurface(
                         player = if (isVideoFullscreen) null else exoPlayer,
                         modifier = Modifier.fillMaxSize()
@@ -1424,812 +994,9 @@ private fun ArtworkContent(
     }
 }
 
-/* ────────────────────────────────── Music video ────────────────────────────────── */
-
-/**
- * The video surface. It is inflated from XML because `surface_type="texture_view"` can only be set
- * from XML. A TextureView (unlike the default SurfaceView) respects rounded-corner clipping,
- * graphicsLayer scaling, alpha fades and the swipe-down drag, which is what the Now Playing screen needs.
- *
- * Pass `player = null` to detach the video (used while the fullscreen player owns the surface).
- */
-@androidx.annotation.OptIn(UnstableApi::class)
-@Composable
-private fun VideoSurface(
-    player: Player?,
-    modifier: Modifier = Modifier,
-    resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT
-) {
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            (LayoutInflater.from(ctx).inflate(R.layout.np_video_player_view, null, false) as PlayerView).apply {
-                useController = false
-                setShutterBackgroundColor(android.graphics.Color.BLACK)
-                setKeepContentOnPlayerReset(true)
-            }
-        },
-        update = { view ->
-            view.resizeMode = resizeMode
-            if (view.player !== player) view.player = player
-        },
-        onRelease = { view -> view.player = null }
-    )
-}
-
-/** Live width / height of the current video (falls back to 16:9 until the size is known). */
-@Composable
-private fun rememberVideoAspectRatio(player: Player?): Float {
-    var ratio by remember(player) { mutableFloatStateOf(videoRatioOf(player?.videoSize)) }
-    DisposableEffect(player) {
-        if (player == null) return@DisposableEffect onDispose { }
-        val listener = object : Player.Listener {
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                ratio = videoRatioOf(videoSize)
-            }
-        }
-        player.addListener(listener)
-        ratio = videoRatioOf(player.videoSize)
-        onDispose { player.removeListener(listener) }
-    }
-    return ratio
-}
-
-private fun videoRatioOf(size: VideoSize?): Float {
-    if (size == null || size.width <= 0 || size.height <= 0) return 16f / 9f
-    val w = size.width * size.pixelWidthHeightRatio
-    val h = size.height.toFloat()
-    val rotated = size.unappliedRotationDegrees % 180 != 0
-    return (if (rotated) h / w else w / h).coerceIn(0.5f, 2.4f)
-}
-
-/** The four-corner "expand" glyph shown in the top-left of the inline video. */
-@Composable
-private fun FullscreenGlyphButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .padding(6.dp)
-            .size(32.dp)
-            .clip(CircleShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            )
-    ) {
-        PackableIcon(
-            iconKey = "interface_overscan",
-            contentDescription = "Fullscreen",
-            tint = Color.White,
-            fallbackVector = Icons.Filled.Fullscreen,
-            modifier = Modifier.size(20.dp)
-        )
-    }
-}
-
-@Composable
-private fun VideoRoundButton(
-    size: Dp,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(size)
-            .clickable(onClick = onClick)
-    ) { content() }
-}
-
-/** What the expanded video asks the activity for. */
-private const val VIDEO_ORIENT_AUTO = 0
-private const val VIDEO_ORIENT_LANDSCAPE = 1
-private const val VIDEO_ORIENT_PORTRAIT = 2
-
-/** true = expanding a wide video turns the screen to landscape straight away. false = free rotation. */
-private const val VideoExpandsToLandscape = true
-
-/**
- * Fullscreen video layout:
- *   ✕ (top-left) · mute (top-right) · ⟲10 / play-pause / 10⟳ (centre)
- *   artist + title and a lyrics button (bottom), then scrubber with elapsed / remaining time.
- * Tap anywhere to show / hide the controls; they also hide by themselves while playing.
- * Hides the system bars while it is open. A wide video opens in landscape (see [VideoExpandsToLandscape]);
- * the rotate button in the top bar switches between landscape and portrait.
- */
-@androidx.annotation.OptIn(UnstableApi::class)
-@Composable
-private fun VideoFullscreen(
-    player: Player?,
-    title: String,
-    artist: String,
-    isPlaying: Boolean,
-    onClose: () -> Unit,
-    onLyricsClick: () -> Unit
-) {
-    val view = LocalView.current
-    val activity = remember(view) { view.context.findActivity() }
-
-    // Capture the orientation before opening fullscreen so we can cleanly restore it on exit
-    val originalOrientation = rememberSaveable {
-        activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    }
-
-    val videoAspect = rememberVideoAspectRatio(player)
-    val configuration = LocalConfiguration.current
-    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-
-    // Default to horizontal for wide videos when VideoExpandsToLandscape is true
-    var orientMode by rememberSaveable {
-        mutableIntStateOf(
-            if (VideoExpandsToLandscape && videoAspect >= 1f) {
-                VIDEO_ORIENT_LANDSCAPE
-            } else {
-                VIDEO_ORIENT_PORTRAIT
-            }
-        )
-    }
-
-    // Apply requested orientation immediately whenever orientMode changes
-    DisposableEffect(activity, orientMode) {
-        activity?.requestedOrientation = when (orientMode) {
-            VIDEO_ORIENT_LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            VIDEO_ORIENT_PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            else -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-        }
-        onDispose { }
-    }
-
-    // Hide system bars while fullscreen, restore system bars + original orientation on exit
-    DisposableEffect(view, activity) {
-        val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
-        val previousBehavior = controller?.systemBarsBehavior
-        controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller?.hide(WindowInsetsCompat.Type.systemBars())
-        onDispose {
-            controller?.show(WindowInsetsCompat.Type.systemBars())
-            if (controller != null && previousBehavior != null) {
-                controller.systemBarsBehavior = previousBehavior
-            }
-            activity?.requestedOrientation = originalOrientation
-        }
-    }
-
-    // Mute only affects this video; previous volume is restored on exit
-    val restoreVolume = remember(player) { (player?.volume ?: 1f).takeIf { it > 0f } ?: 1f }
-    var muted by remember { mutableStateOf(false) }
-    LaunchedEffect(muted, player) { player?.volume = if (muted) 0f else restoreVolume }
-    DisposableEffect(player) { onDispose { player?.volume = restoreVolume } }
-
-    // Auto-hide controls 3.5s after the last interaction while playing
-    var controlsVisible by remember { mutableStateOf(true) }
-    var interaction by remember { mutableIntStateOf(0) }
-    LaunchedEffect(controlsVisible, isPlaying, interaction) {
-        if (controlsVisible && isPlaying) {
-            delay(3500.milliseconds)
-            controlsVisible = false
-        }
-    }
-
-    fun seekBy(deltaMs: Long) {
-        val dur = PlayerManager.durationMs
-        if (dur <= 0L) return
-        val target = (PlayerManager.currentPositionMs + deltaMs).coerceIn(0L, dur)
-        PlayerManager.seekToFraction(target.toFloat() / dur.toFloat())
-        PlayerManager.syncProgress()
-        interaction++
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .pointerInput(Unit) { detectTapGestures { controlsVisible = !controlsVisible } }
-    ) {
-        VideoSurface(player = player, modifier = Modifier.fillMaxSize())
-
-        AnimatedVisibility(
-            visible = controlsVisible,
-            enter = fadeIn(tween(200)),
-            exit = fadeOut(tween(200)),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                // Scrims keep the white controls legible over bright frames
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(if (isLandscape) 96.dp else 140.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent)))
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(if (isLandscape) 150.dp else 220.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
-                )
-
-                Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-                    // Top bar: Close · Orientation toggle · Mute
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                    ) {
-                        VideoRoundButton(size = 40.dp, onClick = onClose) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = "Close",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            VideoRoundButton(
-                                size = 40.dp,
-                                onClick = {
-                                    orientMode = if (isLandscape) {
-                                        VIDEO_ORIENT_PORTRAIT
-                                    } else {
-                                        VIDEO_ORIENT_LANDSCAPE
-                                    }
-                                    interaction++
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = if (isLandscape) {
-                                        Icons.Filled.StayCurrentPortrait
-                                    } else {
-                                        Icons.Filled.StayCurrentLandscape
-                                    },
-                                    contentDescription = if (isLandscape) "Switch to portrait" else "Switch to landscape",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            VideoRoundButton(size = 40.dp, onClick = { muted = !muted; interaction++ }) {
-                                Icon(
-                                    imageVector = if (muted) Icons.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                                    contentDescription = if (muted) "Unmute" else "Mute",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Center transport: ⟲10 · play / pause · 10⟳
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(36.dp),
-                        modifier = Modifier.align(Alignment.Center)
-                    ) {
-                        VideoRoundButton(size = if (isLandscape) 56.dp else 64.dp, onClick = { seekBy(-10_000L) }) {
-                            Icon(
-                                imageVector = Icons.Filled.Replay10,
-                                contentDescription = "Back 10 seconds",
-                                tint = Color.White,
-                                modifier = Modifier.size(38.dp)
-                            )
-                        }
-                        VideoRoundButton(
-                            size = if (isLandscape) 76.dp else 88.dp,
-                            onClick = {
-                                PlayerManager.togglePlayPause()
-                                interaction++
-                            }
-                        ) {
-                            PackableIcon(
-                                iconKey = if (isPlaying) "playback_pause" else "playback_play",
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = Color.White,
-                                fallbackVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                modifier = Modifier.size(46.dp)
-                            )
-                        }
-                        VideoRoundButton(size = if (isLandscape) 56.dp else 64.dp, onClick = { seekBy(10_000L) }) {
-                            Icon(
-                                imageVector = Icons.Filled.Forward10,
-                                contentDescription = "Forward 10 seconds",
-                                tint = Color.White,
-                                modifier = Modifier.size(38.dp)
-                            )
-                        }
-                    }
-
-                    // Bottom metadata + lyrics + scrubber
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 12.dp)
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = artist,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White.copy(alpha = 0.8f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = title,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight(760),
-                                letterSpacing = (-0.4).sp,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        VideoScrubBar(onInteract = { interaction++ })
-                    }
-                }
-            }
-        }
-    }
-}
-/** White scrubber + elapsed / remaining labels for the fullscreen video. */
-@Composable
-private fun VideoScrubBar(onInteract: () -> Unit, modifier: Modifier = Modifier) {
-    val currentOnInteract by rememberUpdatedState(onInteract)
-    val totalDurMs = PlayerManager.durationMs
-    val currentPosMs = PlayerManager.currentPositionMs
-    val progressFraction = if (totalDurMs > 0L) {
-        (currentPosMs.toFloat() / totalDurMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-
-    var scrubFraction by remember { mutableFloatStateOf(0f) }
-    var isDragging by remember { mutableStateOf(false) }
-    if (!isDragging) scrubFraction = progressFraction
-    var barWidthPx by remember { mutableIntStateOf(1) }
-    val barHeight by animateDpAsState(if (isDragging) 10.dp else 6.dp, label = "video_bar_height")
-    val shownPos = if (isDragging) (scrubFraction * totalDurMs).toLong() else currentPosMs
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Box(
-            contentAlignment = Alignment.CenterStart,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(24.dp)
-                .onSizeChanged { barWidthPx = it.width.coerceAtLeast(1) }
-                .pointerInput(Unit) {
-                    detectTapGestures { offset ->
-                        val f = (offset.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
-                        scrubFraction = f
-                        PlayerManager.seekToFraction(f)
-                        currentOnInteract()
-                    }
-                }
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { isDragging = true },
-                        onHorizontalDrag = { change, _ ->
-                            change.consume()
-                            scrubFraction = (change.position.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
-                            currentOnInteract()
-                        },
-                        onDragEnd = {
-                            PlayerManager.seekToFraction(scrubFraction)
-                            isDragging = false
-                        },
-                        onDragCancel = { isDragging = false }
-                    )
-                }
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(barHeight)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.3f))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(scrubFraction)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(Color.White)
-                )
-            }
-        }
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(text = formatMillis(shownPos), fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
-            Text(
-                text = "-${formatMillis((totalDurMs - shownPos).coerceAtLeast(0L))}",
-                fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.75f)
-            )
-        }
-    }
-}
-
-
-/* ────────────────────────────────── Lyrics view ────────────────────────────────── */
-
-@Composable
-private fun LyricsContent(
-    lyrics: List<LyricLine>,
-    durationMs: Long,
-    scrollConnection: NestedScrollConnection,
-    onAtTop: () -> Unit
-) {
-    if (lyrics.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(start = HPad, end = HPad, top = 60.dp)
-        ) {
-            Text(
-                text = "No synced lyrics available for this track",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 32.sp,
-                color = FaintInk
-            )
-        }
-        return
-    }
-
-    val isPlaying = PlayerManager.isPlaying
-    var livePosMs by remember { mutableLongStateOf(PlayerManager.currentPositionMs) }
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) {
-            livePosMs = PlayerManager.exoPlayer?.currentPosition ?: PlayerManager.currentPositionMs
-            return@LaunchedEffect
-        }
-        while (true) {
-            withFrameNanos {
-                val rawPos = PlayerManager.exoPlayer?.currentPosition ?: PlayerManager.currentPositionMs
-                val next = rawPos + 65L
-                // ignore small backwards blips from the player clock; real seeks (bigger jumps) still go through
-                if (next >= livePosMs || livePosMs - next > 250L) livePosMs = next
-            }
-        }
-    }
-
-    val listState = rememberLazyListState()
-
-    val ends = remember(lyrics) {
-        LongArray(lyrics.size) { i ->
-            val l = lyrics[i]
-            if (l.endMs != Long.MAX_VALUE) l.endMs
-            else lyrics.subList(i + 1, lyrics.size)
-                .firstOrNull { !it.isBackground && it.startMs > l.startMs }?.startMs
-                ?: Long.MAX_VALUE
-        }
-    }
-
-    // 220ms pre-roll so the scroll glides smoothly into place right as the vocal begins
-    val focusIdx by remember(lyrics) {
-        derivedStateOf {
-            lyrics.indexOfLast { !it.isBackground && it.startMs <= (livePosMs + 220L) }
-        }
-    }
-
-    LaunchedEffect(focusIdx) {
-        if (focusIdx >= 0 && !listState.isScrollInProgress) {
-            val target = if (focusIdx > 0 && lyrics[focusIdx - 1].isBackground) focusIdx - 1 else focusIdx
-            val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
-            if (visibleItem != null) {
-                listState.animateScrollBy(
-                    value = visibleItem.offset.toFloat(),
-                    animationSpec = spring(
-                        dampingRatio = 0.92f,
-                        stiffness = 115f
-                    )
-                )
-            } else {
-                listState.animateScrollToItem(index = target, scrollOffset = 0)
-            }
-        }
-    }
-
-    val atTop by remember {
-        derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
-    }
-    LaunchedEffect(atTop) { if (atTop) onAtTop() }
-
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val topPad = maxHeight * 0.28f
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(start = HPad, end = HPad, top = topPad, bottom = 320.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(scrollConnection)
-                .fadingEdges(top = 42.dp, bottom = 95.dp)
-        ) {
-            itemsIndexed(lyrics, key = { index, line -> "${line.startMs}_$index" }) { index, line ->
-                val focus = focusIdx
-                LyricLineItem(
-                    line = line,
-                    endMs = ends[index],
-                    currentPosProvider = { livePosMs },
-                    signedOffset = if (focus < 0) index + 1 else index - focus,
-                    tightTop = index > 0 && lyrics[index - 1].isBackground && !line.isBackground,
-                    onClick = {
-                        if (durationMs > 0L) {
-                            PlayerManager.seekToFraction((line.startMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f))
-                        }
-                    }
-                )
-            }
-        }
-    }
-}
-
-/** Every lyric line rests at this ink level; the lit sweep is painted on top while the line is sung. */
-private const val LyricDimAlpha = 0.42f
-
-@Composable
-private fun LyricLineItem(
-    line: LyricLine,
-    endMs: Long,
-    currentPosProvider: () -> Long,
-    signedOffset: Int,
-    tightTop: Boolean,
-    onClick: () -> Unit
-) {
-    val isActive by remember(line, endMs) {
-        derivedStateOf {
-            val p = currentPosProvider()
-            p >= line.startMs && p < endMs
-        }
-    }
-
-    val distance = abs(signedOffset)
-    val near = distance.coerceAtMost(4)
-
-    // Progressive spring stiffness: lines further down naturally trail behind with fluid momentum
-    val rowStiffness = (180f - (distance.coerceAtMost(5) * 18f)).coerceAtLeast(90f)
-    val lineSpring = spring<Float>(dampingRatio = 0.86f, stiffness = rowStiffness)
-
-    // Resting ink is already dim (see LyricDimAlpha), so only the distance fade-off is applied here
-    val alpha by animateFloatAsState(
-        targetValue = if (isActive) 1f else 1f - 0.13f * (near - 1).coerceAtLeast(0),
-        animationSpec = tween(durationMillis = 380),
-        label = "lyric_alpha"
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (isActive) 1.0f else 0.90f,
-        animationSpec = lineSpring,
-        label = "lyric_scale"
-    )
-    val cascadeY by animateFloatAsState(
-        targetValue = when {
-            isActive -> 0f
-            signedOffset > 0 -> signedOffset.coerceAtMost(5) * 5f
-            else -> -4f
-        },
-        animationSpec = lineSpring,
-        label = "lyric_cascade"
-    )
-    // Quick fade-in when the line starts, slow fade-out to the resting dim colour when it ends
-    val litAlpha by animateFloatAsState(
-        targetValue = if (isActive) 1f else 0f,
-        animationSpec = tween(durationMillis = if (isActive) 120 else 420),
-        label = "lyric_lit"
-    )
-
-    val staticBlur = if (isActive) 0.dp else (near * 0.65f).dp
-    val fontSize = if (line.isBackground) 20.sp else 32.sp
-    val lineHeight = if (line.isBackground) 24.sp else 34.sp
-
-    var textLayout by remember(line.text) { mutableStateOf<TextLayoutResult?>(null) }
-    // Where every word really sits on screen. Rebuilt only when the text is (re)laid out.
-    val geo = remember(line, endMs, textLayout) { textLayout?.let { buildKaraokeGeo(line, endMs, it) } }
-
-    val originX = when (line.align) {
-        LyricAlign.Start -> 0f
-        LyricAlign.Center -> 0.5f
-        LyricAlign.End -> 1f
-    }
-
-    val lyricInk = LyricInk
-
-
-    Text(
-        text = line.text,
-        color = LyricInk.copy(alpha = LyricDimAlpha),
-        fontSize = fontSize,
-        lineHeight = lineHeight,
-        fontWeight = FontWeight(900),
-        letterSpacing = (-0.5).sp,
-        onTextLayout = { textLayout = it },
-        textAlign = when (line.align) {
-            LyricAlign.Start -> TextAlign.Start
-            LyricAlign.Center -> TextAlign.Center
-            LyricAlign.End -> TextAlign.End
-        },
-        modifier = Modifier
-            .padding(
-                top = if (tightTop) 2.dp else 12.dp,
-                bottom = if (line.isBackground) 2.dp else 12.dp
-            )
-            .fillMaxWidth()
-            .then(if (staticBlur > 0.dp) Modifier.blur(staticBlur, BlurredEdgeTreatment.Unbounded) else Modifier)
-            .graphicsLayer {
-                this.alpha = alpha
-                scaleX = scale
-                scaleY = scale
-                translationY = cascadeY
-                transformOrigin = TransformOrigin(originX, 0.5f)
-            }
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClick() }
-            // Innermost on purpose: the sweep is painted in the DRAW phase, so the playback position
-            // never triggers a recomposition or a text re-layout (that was the old per-frame cost).
-            .drawWithContent {
-                val layout = textLayout
-                if (layout == null || !(isActive || litAlpha > 0.001f)) {
-                    drawContent()
-                    return@drawWithContent
-                }
-                val fontPx = fontSize.toPx()
-                drawKaraoke(
-                    layout = layout,
-                    geo = geo,
-                    pos = currentPosProvider(),
-                    lit = lyricInk.copy(alpha = litAlpha),
-                    fontPx = fontPx,
-                    drawBase = { this@drawWithContent.drawContent() }
-                )
-            }
-    )
-}
-
-/* ─────────────────────────── Karaoke highlight (word geometry + drawing) ─────────────────────────── */
-
-/** One visual piece of a sung unit (a unit that wraps onto a second row has two pieces). */
-private class WordSeg(
-    val row: Int,
-    val left: Float,
-    val right: Float,
-    val top: Float,
-    val bottom: Float,
-    /** Share of the unit's total width that lies before / up to the end of this piece (0..1). */
-    val from: Float,
-    val to: Float
-)
-
-/** The thing the sweep runs across: one TTML span (a syllable or a whole word). */
-private class UnitGeo(val startMs: Long, val endMs: Long, val segs: List<WordSeg>)
-
-private class KaraokeGeo(val units: List<UnitGeo>)
-
-/** Measures where each timed span sits in the laid-out text. Returns null for lines without word timing. */
-private fun buildKaraokeGeo(line: LyricLine, lineEndMs: Long, layout: TextLayoutResult): KaraokeGeo? {
-    val words = line.words
-    if (words.isEmpty()) return null
-    val text = layout.layoutInput.text.text
-    if (words.joinToString("") { it.text } != text) return null
-
-    val units = mutableListOf<UnitGeo>()
-
-    var offset = 0
-    for (i in words.indices) {
-        val w = words[i]
-        val s = offset
-        val e = offset + w.text.length
-        offset = e
-
-        var te = e
-        while (te > s && text[te - 1].isWhitespace()) te--
-        if (te <= s) continue
-
-        val start = w.startMs
-        val end = when {
-            w.endMs > start -> w.endMs
-            i < words.lastIndex -> words[i + 1].startMs
-            lineEndMs != Long.MAX_VALUE -> lineEndMs
-            else -> start + 600L
-        }.coerceAtLeast(start + 1L)
-
-        // Pixel extent of the glyphs on every visual row this span touches
-        val pieces = mutableListOf<Triple<Int, Float, Float>>()
-        for (r in layout.getLineForOffset(s)..layout.getLineForOffset(te - 1)) {
-            val rs = maxOf(s, layout.getLineStart(r))
-            val re = minOf(te, layout.getLineEnd(r))
-            if (re <= rs) continue
-            val a = layout.getBoundingBox(rs).left
-            val b = layout.getBoundingBox(re - 1).right
-            pieces += Triple(r, minOf(a, b), maxOf(a, b))
-        }
-        if (pieces.isEmpty()) continue
-
-        val total = pieces.sumOf { (it.third - it.second).toDouble() }.toFloat()
-        var acc = 0f
-        val segs = pieces.map { (r, l, rr) ->
-            val from = if (total > 0f) acc / total else 0f
-            acc += rr - l
-            val to = if (total > 0f) acc / total else 1f
-            WordSeg(r, l, rr, layout.getLineTop(r), layout.getLineBottom(r), from, to)
-        }
-        val unit = UnitGeo(start, end, segs)
-        units += unit
-    }
-    return KaraokeGeo(units)
-}
-
-private fun unitProgress(u: UnitGeo, pos: Long): Float =
-    ((pos - u.startMs).toFloat() / (u.endMs - u.startMs).toFloat()).coerceIn(0f, 1f)
-
-/**
- * Paints the lit part of the line over the dim text: finished spans solid, the span being sung with a soft
- * leading edge that moves across the span's real glyph bounds.
- */
-private fun DrawScope.drawSweep(
-    layout: TextLayoutResult,
-    units: List<UnitGeo>,
-    pos: Long,
-    lit: Color,
-    fontPx: Float
-) {
-    val litClear = lit.copy(alpha = 0f)
-
-    val solidRight = FloatArray(layout.lineCount) { -1f }
-    for (u in units) {
-        if (unitProgress(u, pos) < 1f) continue
-        for (s in u.segs) if (s.right > solidRight[s.row]) solidRight[s.row] = s.right
-    }
-    for (r in 0 until layout.lineCount) {
-        if (solidRight[r] <= 0f) continue
-        clipRect(left = 0f, top = layout.getLineTop(r), right = solidRight[r], bottom = layout.getLineBottom(r)) {
-            drawText(layout, color = lit)
-        }
-    }
-
-    for (u in units) {
-        val p = unitProgress(u, pos)
-        if (p <= 0f || p >= 1f) continue
-        for (s in u.segs) {
-            val sp = ((p - s.from) / (s.to - s.from).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
-            if (sp <= 0f) continue
-            val w = s.right - s.left
-            val feather = (w * 0.35f).coerceIn(fontPx * 0.12f, fontPx * 0.40f)
-            // Edge travels from "just before the first letter" to "just past the last letter"
-            val centre = s.left - feather + sp * (w + 2f * feather)
-            val brush = Brush.horizontalGradient(
-                colors = listOf(lit, litClear),
-                startX = centre - feather,
-                endX = centre + feather
-            )
-            clipRect(left = s.left, top = s.top, right = s.right, bottom = s.bottom) {
-                drawText(layout, brush = brush)
-            }
-        }
-    }
-}
-
-private fun DrawScope.drawKaraoke(
-    layout: TextLayoutResult,
-    geo: KaraokeGeo?,
-    pos: Long,
-    lit: Color,
-    fontPx: Float,
-    drawBase: () -> Unit
-) {
-    drawBase()
-    // No word timing (plain LRC / line-synced TTML): the whole line simply lights up
-    if (geo == null) drawText(layout, color = lit)
-    else drawSweep(layout, geo.units, pos, lit, fontPx)
-}
-
-
-
 /* ────────────────────────────────── Queue view ────────────────────────────────── */
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun QueueContent(
     album: String,
@@ -2251,7 +1018,7 @@ private fun QueueContent(
     var clearing by remember { mutableStateOf(false) }
     LaunchedEffect(clearing) {
         if (clearing) {
-            delay(380.milliseconds) // let the collapse animation finish, then really clear
+            delay(380.milliseconds)
             NowPlayingHistory.clear()
             clearing = false
         }
@@ -2261,29 +1028,10 @@ private fun QueueContent(
     val placeholder = PillBg
 
     val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = if (showHistory) 2 else 0
+        initialFirstVisibleItemIndex = if (showHistory) history.size + 1 else 0
     )
     val density = LocalDensity.current
 
-    // Which section header is pinned at the top (and how far the next one is pushing it up)
-    val pinned by remember(listState, density) {
-        derivedStateOf {
-            val visible = listState.layoutInfo.visibleItemsInfo
-            val first = visible.firstOrNull { it.size > 0 && sectionOfKey(it.key) != null }
-                ?: return@derivedStateOf null
-            val section = sectionOfKey(first.key) ?: return@derivedStateOf null
-            val headerPx = with(density) { headerHeight(section).toPx() }
-            val next = visible.firstOrNull { v ->
-                v.size > 0 &&
-                        (v.key as? String)?.endsWith("_header") == true &&
-                        sectionOfKey(v.key) != section
-            }
-            val push = if (next != null && next.offset < headerPx) {
-                (next.offset - headerPx).coerceIn(-headerPx, 0f)
-            } else 0f
-            PinnedState(section, push, headerPx + push)
-        }
-    }
     val atTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
     }
@@ -2335,47 +1083,37 @@ private fun QueueContent(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .fadingEdges(bottom = 20.dp, cutTop = { pinned?.cutY ?: 0f })
+                    .clipToBounds()
             ) {
-                // History
-                item(key = "hist_header") {
-                    Reveal(
-                        visible = showHistory,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
-                    ) {
+                if (showHistory) {
+                    stickyHeader(key = "hist_header", contentType = "header") {
                         SectionHeader(QueueSection.History, album, onClear = { clearing = true })
                     }
-                }
-                item(key = "hist_rows") {
-                    Reveal(
-                        visible = showHistory,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            history.forEach { item ->
-                            QueueSongRow(
-                                    title = item.title,
-                                    artist = item.artist,
-                                    imageUrl = item.imageUrl,
-                                    coverColor = placeholder,
-                                    onClick = { onHistoryItemClick(item) },
-                                    isExplicit = item.isExplicit,
-                                    rowHeight = 54.dp
-                                )
-                            }
-                        }
+                    itemsIndexed(
+                        items = history,
+                        key = { index, item -> "hist_${item.id}_$index" },
+                        contentType = { _, _ -> "song_row" }
+                    ) { _, item ->
+                        QueueSongRow(
+                            title = item.title,
+                            artist = item.artist,
+                            imageUrl = item.imageUrl,
+                            coverColor = placeholder,
+                            onClick = { onHistoryItemClick(item) },
+                            isExplicit = item.isExplicit,
+                            rowHeight = 54.dp
+                        )
                     }
                 }
 
-                // Continue Playing
-                item(key = "cont_header") {
+                stickyHeader(key = "cont_header", contentType = "header") {
                     SectionHeader(QueueSection.Continue, album, onClear = {})
                 }
-                itemsIndexed(continueItems, key = { _, entry -> "cont_${entry.item.id}" }) { idx, entry ->
+                itemsIndexed(
+                    items = continueItems,
+                    key = { idx, entry -> "cont_${entry.item.id}_$idx" },
+                    contentType = { _, _ -> "song_row" }
+                ) { idx, entry ->
                     QueueSongRow(
                         title = entry.item.title,
                         artist = entry.item.artist,
@@ -2399,12 +1137,15 @@ private fun QueueContent(
                     )
                 }
 
-                // Autoplay
                 if (showAutoplay) {
-                    item(key = "auto_header") {
+                    stickyHeader(key = "auto_header", contentType = "header") {
                         SectionHeader(QueueSection.Autoplay, album, onClear = {})
                     }
-                    itemsIndexed(autoplayItems, key = { index, item -> "auto_${item.id}_$index" }) { _, item ->
+                    itemsIndexed(
+                        items = autoplayItems,
+                        key = { index, item -> "auto_${item.id}_$index" },
+                        contentType = { _, _ -> "song_row" }
+                    ) { _, item ->
                         QueueSongRow(
                             title = item.title,
                             artist = item.artist,
@@ -2415,18 +1156,7 @@ private fun QueueContent(
                         )
                     }
                 }
-                item(key = "end_spacer") { Spacer(modifier = Modifier.height(24.dp)) }
-            }
-
-            // Pinned (sticky) section header drawn above the list
-            pinned?.let { p ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer { translationY = p.translationY }
-                ) {
-                    SectionHeader(p.section, album, onClear = { clearing = true })
-                }
+                item(key = "end_spacer", contentType = "spacer") { Spacer(modifier = Modifier.height(24.dp)) }
             }
         }
     }
@@ -2547,7 +1277,7 @@ private fun TogglePill(
     active: Boolean,
     onClick: () -> Unit,
     icon: ImageVector,
-    description: String,
+    @Suppress("UNUSED_PARAMETER") description: String = "Autoplay",
     modifier: Modifier = Modifier
 ) {
     val bg by animateColorAsState(
@@ -2574,7 +1304,6 @@ private fun TogglePill(
         )
     }
 }
-
 
 /* ─────────────────────────── Bottom playback controls ─────────────────────────── */
 
@@ -2608,7 +1337,6 @@ private fun PlayerControls(
             .fillMaxWidth()
             .padding(horizontal = HPad)
     ) {
-        // Progress bar
         Box(
             contentAlignment = Alignment.CenterStart,
             modifier = Modifier
@@ -2654,7 +1382,6 @@ private fun PlayerControls(
             }
         }
 
-        // 0:00   [Lossless]   -2:38
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2708,8 +1435,6 @@ private fun PlayerControls(
 
         Spacer(modifier = Modifier.height(52.dp))
 
-        // Rewind · Play/Pause · Fast-forward
-        // Rewind · Play/Pause · Fast-forward
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -2764,7 +1489,6 @@ private fun PlayerControls(
 
         Spacer(modifier = Modifier.height(55.dp))
 
-        // Lyrics · Cast · Queue
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -2861,6 +1585,7 @@ private fun ModeButton(
         ) { icon(tint) }
     }
 }
+
 /* ───────────────────────────────── Compact header ───────────────────────────────── */
 
 @Composable
@@ -2958,21 +1683,36 @@ fun QueueSongRow(
     val rowHeightPx = with(LocalDensity.current) { rowHeight.toPx() }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
-    val currentOnMoveUp by androidx.compose.runtime.rememberUpdatedState(onMoveUp)
-    val currentOnMoveDown by androidx.compose.runtime.rememberUpdatedState(onMoveDown)
+    val currentOnMoveUp by rememberUpdatedState(onMoveUp)
+    val currentOnMoveDown by rememberUpdatedState(onMoveDown)
+
+    var rowTopPx by remember { mutableFloatStateOf(999f) }
+    val fadeZonePx = with(LocalDensity.current) { 52.dp.toPx() }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .height(rowHeight)
-            .zIndex(if (isDragging) 10f else 0f)
-            .graphicsLayer {
-                translationY = dragOffsetY
-                scaleX = if (isDragging) 1.02f else 1f
-                scaleY = if (isDragging) 1.02f else 1f
+            .onGloballyPositioned { coords ->
+                rowTopPx = coords.positionInParent().y
             }
-            .background(if (isDragging) AppTheme.colors.surfaceCard else Color.Transparent)
+            .graphicsLayer {
+                if (isDragging) {
+                    translationY = dragOffsetY
+                    scaleX = 1.02f
+                    scaleY = 1.02f
+                } else {
+                    alpha = ((rowTopPx - fadeZonePx * 0.65f) / (fadeZonePx * 0.55f)).coerceIn(0f, 1f)
+                }
+            }
+            .then(
+                if (isDragging) {
+                    Modifier
+                        .zIndex(10f)
+                        .background(AppTheme.colors.surfaceCard)
+                } else Modifier
+            )
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClick() }
             .padding(horizontal = HPad)
     ) {
@@ -3057,11 +1797,6 @@ fun QueueSongRow(
 
 /* ───────────────────────────── Small building blocks ───────────────────────────── */
 
-/**
- * AnimatedVisibility wrapper. Calling AnimatedVisibility directly inside a Box / LazyColumn that is
- * itself nested in a Column picks up the outer ColumnScope and fails to compile; going through
- * this top-level function avoids that.
- */
 @Composable
 private fun Reveal(
     visible: Boolean,
@@ -3073,19 +1808,17 @@ private fun Reveal(
 }
 
 @Composable
-private fun CircleIconButton(
+internal fun CircleIconButton(
     iconKey: String,
     fallbackVector: ImageVector,
     description: String,
     tint: Color = Ink,
     onClick: () -> Unit
 ) {
-    // 40dp touch target around a 26dp visible circle
     PressableBox(onClick = onClick, modifier = Modifier.size(40.dp)) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(32.dp)
+            modifier = Modifier.size(32.dp)
         ) {
             PackableIcon(
                 iconKey = iconKey,
@@ -3099,7 +1832,7 @@ private fun CircleIconButton(
 }
 
 @Composable
-private fun ExplicitBadge(size: Dp, modifier: Modifier = Modifier) {
+internal fun ExplicitBadge(modifier: Modifier = Modifier, size: Dp = 12.dp) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -3116,20 +1849,16 @@ private fun ExplicitBadge(size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-
 @Composable
 private fun ReorderHandle() {
-    val color = FaintInk
-    Canvas(modifier = Modifier.size(width = 16.dp, height = 15.dp)) {
-        val stroke = 1.3.dp.toPx()
-        for (i in 0..3) {
-            val y = stroke / 2f + (size.height - stroke) * i / 3f
-            drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke, cap = StrokeCap.Round)
-        }
-    }
+    Icon(
+        imageVector = Icons.Filled.DragHandle,
+        contentDescription = "Reorder",
+        tint = FaintInk,
+        modifier = Modifier.size(20.dp)
+    )
 }
 
-/** Box that scales down slightly while pressed (no ripple). */
 @Composable
 private fun PressableBox(
     onClick: () -> Unit,
@@ -3157,7 +1886,7 @@ private fun PressableBox(
     )
 }
 
-/** Rounded play / pause / rewind / fast-forward glyphs, sized like the screenshots. */
+@Suppress("UnusedPrivateMember", "UNUSED")
 @Composable
 private fun TransportGlyph(glyph: Glyph, modifier: Modifier = Modifier, color: Color = Color.Black) {
     val box = when (glyph) {
@@ -3213,7 +1942,7 @@ private fun TransportGlyph(glyph: Glyph, modifier: Modifier = Modifier, color: C
     }
 }
 
-/** Speech bubble with quote marks (the lyrics button icon). */
+@Suppress("UnusedPrivateMember", "UNUSED")
 @Composable
 private fun LyricsBubbleIcon(color: Color, modifier: Modifier = Modifier) {
     Canvas(
@@ -3233,7 +1962,6 @@ private fun LyricsBubbleIcon(color: Color, modifier: Modifier = Modifier) {
             close()
         }
         drawPath(tail, color)
-        // quote marks cut out of the bubble
         val qr = w * 0.085f
         val qy = bodyH * 0.40f
         listOf(w * 0.36f, w * 0.63f).forEach { cx ->
@@ -3249,7 +1977,7 @@ private fun LyricsBubbleIcon(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** Small "lossless" wave mark used in the quality chip. */
+@Suppress("UnusedPrivateMember", "UNUSED")
 @Composable
 private fun LosslessGlyph(color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
@@ -3270,7 +1998,7 @@ private fun LosslessGlyph(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/* ───────────────────────────── Cast dialog (look-alike) ───────────────────────────── */
+/* ───────────────────────────── Cast & quality dialogs ───────────────────────────── */
 
 @Composable
 private fun CastChooserDialog(onDismiss: () -> Unit) {
@@ -3301,7 +2029,7 @@ private fun CastChooserDialog(onDismiss: () -> Unit) {
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .padding(horizontal = 24.dp, vertical = 22.dp)
             ) {
-            Row(
+                Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
@@ -3338,7 +2066,7 @@ private fun CastChooserDialog(onDismiss: () -> Unit) {
                         color = SoftInk
                     )
                 } else {
-                    devices.forEach { device ->
+                    for (device in devices) {
                         val isThisConnected = connected?.id == device.id
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -3403,6 +2131,7 @@ private fun CastChooserDialog(onDismiss: () -> Unit) {
         }
     }
 }
+
 @Composable
 private fun AudioQualityDialog(
     title: String,
@@ -3495,8 +2224,7 @@ private fun AudioQualityDialog(
 
 /* ───────────────────────────────── Helpers ───────────────────────────────── */
 
-/** Fades list content out at the top / bottom edge, and can hard-clip the area under a pinned header. */
-private fun Modifier.fadingEdges(
+internal fun Modifier.fadingEdges(
     top: Dp = 0.dp,
     bottom: Dp = 0.dp,
     cutTop: () -> Float = { 0f }
@@ -3530,7 +2258,7 @@ private fun Modifier.fadingEdges(
         }
     }
 
-private fun Context.findActivity(): Activity? {
+internal fun Context.findActivity(): Activity? {
     var ctx: Context = this
     while (ctx is ContextWrapper) {
         if (ctx is Activity) return ctx
