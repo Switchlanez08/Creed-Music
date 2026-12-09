@@ -131,16 +131,51 @@ private fun clampDetailHsl(argb: Int): AppColors {
     }
 }
 
-private fun buildSingleHueNowPlayingStops(primaryArgb: Int): Triple<Color, Color, Color> {
+private fun pickUnifiedPrimaryRgb(palette: Palette): Int {
+    val maxPop = palette.swatches.maxOfOrNull { it.population }?.coerceAtLeast(1) ?: 1
+    // Balance population (what your eye sees most) with moderate saturation preference,
+    // while penalizing near-black borders (like the black bars on Loodi) and pure white backgrounds.
+    val best = palette.swatches
+        .filter { it.population >= maxPop * 0.05f }
+        .maxByOrNull { swatch ->
+            val sat = swatch.hsl[1]
+            val light = swatch.hsl[2]
+            val popRatio = swatch.population.toFloat() / maxPop.toFloat()
+            val borderPenalty = when {
+                light < 0.09f -> 0.12f   // Ignore black letterbox bars
+                light > 0.92f -> 0.20f   // Ignore white margins
+                else -> 1.0f
+            }
+            (popRatio * 1.8f + sat * 1.1f) * borderPenalty
+        }
+        ?: palette.dominantSwatch
+        ?: palette.vibrantSwatch
+        ?: palette.mutedSwatch
+
+    return best?.rgb ?: Color(0xFF1E293B).toArgb()
+}
+
+private fun buildUnifiedNowPlayingGradient(primaryArgb: Int): Triple<Color, Color, Color> {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(primaryArgb, hsl)
     val hue = hsl[0]
     val rawSat = hsl[1]
+    val rawLight = hsl[2]
 
-    val sat = if (rawSat < 0.05f) rawSat else rawSat.coerceIn(0.35f, 0.68f)
-    val top = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.34f)))
-    val mid = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.27f)))
-    val bot = Color(ColorUtils.HSLToColor(floatArrayOf(hue, (sat * 0.90f).coerceIn(0f, 0.62f), 0.20f)))
+    // Ultra-bright near-white covers get a clean luminous light gradient matching Detail pages
+    if (rawLight >= 0.86f && rawSat <= 0.12f) {
+        val sat = rawSat.coerceIn(0.03f, 0.10f)
+        val top = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.93f)))
+        val mid = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.89f)))
+        val bot = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.84f)))
+        return Triple(top, mid, bot)
+    }
+
+    // Same hue from top to bottom (no clashing brown/orange bottom), centered around Detail's 0.31f lightness
+    val baseSat = if (rawSat < 0.06f) rawSat else rawSat.coerceIn(0.32f, 0.62f)
+    val top = Color(ColorUtils.HSLToColor(floatArrayOf(hue, baseSat, 0.37f)))
+    val mid = Color(ColorUtils.HSLToColor(floatArrayOf(hue, (baseSat * 0.94f).coerceIn(0f, 0.60f), 0.29f)))
+    val bot = Color(ColorUtils.HSLToColor(floatArrayOf(hue, (baseSat * 0.86f).coerceIn(0f, 0.56f), 0.20f)))
     return Triple(top, mid, bot)
 }
 
@@ -158,18 +193,12 @@ fun rememberDetailAdaptiveColors(imageUrl: String?): AppColors {
         if (extracted != null) return@LaunchedEffect
         val bmp = loadSmallBitmap(context, imageUrl) ?: return@LaunchedEffect
         val palette = withContext(Dispatchers.Default) {
-            Palette.from(bmp).maximumColorCount(16).generate()
+            Palette.from(bmp).maximumColorCount(24).clearFilters().generate()
         }
-        val swatch = palette.dominantSwatch
-            ?: palette.vibrantSwatch
-            ?: palette.mutedSwatch
-            ?: palette.darkVibrantSwatch
-            ?: palette.darkMutedSwatch
-        if (swatch != null) {
-            val mapped = clampDetailHsl(swatch.rgb)
-            ArtworkColorCache.putDetail(imageUrl, mapped)
-            extracted = mapped
-        }
+        val primaryRgb = pickUnifiedPrimaryRgb(palette)
+        val mapped = clampDetailHsl(primaryRgb)
+        ArtworkColorCache.putDetail(imageUrl, mapped)
+        extracted = mapped
     }
 
     val target = extracted ?: baseColors
@@ -221,23 +250,8 @@ fun rememberNowPlayingAdaptiveGradient(imageUrl: String?): NowPlayingAdaptiveGra
             Palette.from(bmp).maximumColorCount(24).clearFilters().generate()
         }
 
-        val maxPop = palette.swatches.maxOfOrNull { it.population }?.coerceAtLeast(1) ?: 1
-        // Score swatches by saturation + population so colorful artwork tones beat black/white borders
-        val bestSwatch = palette.swatches
-            .filter { it.population >= maxPop * 0.04f }
-            .maxByOrNull { swatch ->
-                val sat = swatch.hsl[1]
-                val light = swatch.hsl[2]
-                val popRatio = swatch.population.toFloat() / maxPop.toFloat()
-                val extremePenalty = if (light < 0.08f || light > 0.92f) 0.25f else 1f
-                (sat * 2.2f + popRatio) * extremePenalty
-            }
-            ?: palette.vibrantSwatch
-            ?: palette.dominantSwatch
-            ?: palette.mutedSwatch
-
-        val primary = (palette.dominantSwatch ?: bestSwatch)?.rgb ?: Color(0xFF1E293B).toArgb()
-        val triple = buildSingleHueNowPlayingStops(primary)
+        val primaryRgb = pickUnifiedPrimaryRgb(palette)
+        val triple = buildUnifiedNowPlayingGradient(primaryRgb)
         ArtworkColorCache.putNowPlaying(nonNullUrl, triple)
         stops = triple
     }
@@ -250,14 +264,17 @@ fun rememberNowPlayingAdaptiveGradient(imageUrl: String?): NowPlayingAdaptiveGra
     val midAnim by animateColorAsState(stops?.second ?: defaultMid, tween(650), label = "np_mid")
     val botAnim by animateColorAsState(stops?.third ?: defaultBot, tween(650), label = "np_bot")
 
+    val isLightBg = ColorUtils.calculateLuminance(midAnim.toArgb()) > 0.55
+    val activeInk = if (isLightBg) Color(0xFF1C1C1E) else Color.White
+
     return NowPlayingAdaptiveGradient(
         isActive = true,
         topColor = topAnim,
         middleColor = midAnim,
         bottomColor = botAnim,
-        ink = Color.White,
-        softInk = Color.White.copy(alpha = 0.74f),
-        faintInk = Color.White.copy(alpha = 0.52f),
-        pillFill = Color.White.copy(alpha = 0.16f)
+        ink = activeInk,
+        softInk = activeInk.copy(alpha = if (isLightBg) 0.68f else 0.76f),
+        faintInk = activeInk.copy(alpha = if (isLightBg) 0.48f else 0.54f),
+        pillFill = activeInk.copy(alpha = if (isLightBg) 0.09f else 0.16f)
     )
 }
