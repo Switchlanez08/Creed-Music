@@ -3360,13 +3360,18 @@ data class JellyfinHomeTopPick(
 
     suspend fun getHomeTopPicks(
         forceNetwork: Boolean = false
-    ): List<JellyfinHomeTopPick> =
-        LocalSnapshotCache.getOrFetch(
+    ): List<JellyfinHomeTopPick> {
+        val items = LocalSnapshotCache.getOrFetch(
             key = "home_top_picks",
             forceNetwork = forceNetwork
         ) {
             fetchHomeTopPicksFromNetwork()
         } ?: emptyList()
+
+        return items
+            .shuffled()
+            .sortedByDescending { it.isFirst }
+    }
 
     private suspend fun fetchHomeTopPicksFromNetwork(): List<JellyfinHomeTopPick> =
         withContext(Dispatchers.IO) {
@@ -3390,10 +3395,34 @@ data class JellyfinHomeTopPick(
                 val tpfyItems = result.items.filter { item ->
                     item.tags?.any { it == "TPFY" || it.equals("TPFY", ignoreCase = true) } == true
                 }
-                // Always place playlist(s) tagged "1st" at the very front
-                val sortedItems = tpfyItems.sortedByDescending { item ->
-                    item.tags?.any { it.equals("1st", ignoreCase = true) } == true
+
+                // Fallback when no playlists have the TPFY tag: use Favorite playlists, then newest/most-played playlists
+                val candidateItems = if (tpfyItems.isNotEmpty()) {
+                    tpfyItems
+                } else {
+                    val fallbackRes = currentApi.get<BaseItemDtoQueryResult>(
+                        pathTemplate = "/Users/$currentUserId/Items",
+                        queryParameters = mapOf(
+                            "IncludeItemTypes" to BaseItemKind.PLAYLIST.serialName,
+                            "Recursive" to "true",
+                            "EnableUserData" to "true",
+                            "Fields" to "PrimaryImageAspectRatio,OfficialRating,BackdropImageTags,Overview,Genres,Tags,ChildCount,UserData",
+                            "SortBy" to "IsFavoriteOrLiked,DateCreated,SortName",
+                            "SortOrder" to SortOrder.DESCENDING.serialName,
+                            "Limit" to "20"
+                        )
+                    ).content
+                    fallbackRes.items
+                        .filterNot { isHomeOnlyPlaylist(it.tags) }
+                        .take(8)
                 }
+
+                // Shuffle randomly while keeping any playlist tagged "1st" pinned at the very front
+                val sortedItems = candidateItems
+                    .shuffled()
+                    .sortedByDescending { item ->
+                        item.tags?.any { it.equals("1st", ignoreCase = true) } == true
+                    }
 
                 sortedItems.map { item ->
                     val primaryUrl = if (!item.imageTags.isNullOrEmpty()) {
@@ -3660,15 +3689,48 @@ data class JellyfinHomeTopPick(
                     )
                 ).content
 
-                val essentialItems = result.items.filter { resolveIsEssential(it.tags) }
-                if (essentialItems.isEmpty()) return@withContext null
+                val taggedEssentialItems = result.items.filter { resolveIsEssential(it.tags) }
 
-                // Group essential albums by their GENRE:<Name> tag (preserving original casing)
+                // Fallback when no albums are tagged "Essential": use Favorite albums, then Most-Played / Library albums
+                val candidateAlbums = if (taggedEssentialItems.isNotEmpty()) {
+                    taggedEssentialItems
+                } else {
+                    val favRes = currentApi.get<BaseItemDtoQueryResult>(
+                        pathTemplate = "/Users/$currentUserId/Items",
+                        queryParameters = mapOf(
+                            "IncludeItemTypes" to BaseItemKind.MUSIC_ALBUM.serialName,
+                            "Recursive" to "true",
+                            "EnableUserData" to "true",
+                            "Filters" to "IsFavorite",
+                            "Fields" to "PrimaryImageAspectRatio,OfficialRating,ProductionYear,Genres,Tags,UserData",
+                            "Limit" to "100"
+                        )
+                    ).content.items
+
+                    favRes.ifEmpty {
+                        currentApi.get<BaseItemDtoQueryResult>(
+                            pathTemplate = "/Users/$currentUserId/Items",
+                            queryParameters = mapOf(
+                                "IncludeItemTypes" to BaseItemKind.MUSIC_ALBUM.serialName,
+                                "Recursive" to "true",
+                                "EnableUserData" to "true",
+                                "Fields" to "PrimaryImageAspectRatio,OfficialRating,ProductionYear,Genres,Tags,UserData",
+                                "SortBy" to "PlayCount,Random",
+                                "SortOrder" to SortOrder.DESCENDING.serialName,
+                                "Limit" to "100"
+                            )
+                        ).content.items
+                    }
+                }
+
+                if (candidateAlbums.isEmpty()) return@withContext null
+
+                // Group albums by their genre (preserving original casing)
                 val byGenreKey = linkedMapOf<String, MutableList<org.jellyfin.sdk.model.api.BaseItemDto>>()
                 val displayNames = linkedMapOf<String, String>()
 
-                for (item in essentialItems) {
-                    val genres = resolveItemGenres(item)
+                for (item in candidateAlbums) {
+                    val genres = resolveItemGenres(item).ifEmpty { listOf("Featured") }
                     for (g in genres) {
                         val key = g.trim().lowercase()
                         if (key.isEmpty()) continue
@@ -3679,7 +3741,7 @@ data class JellyfinHomeTopPick(
 
                 if (byGenreKey.isEmpty()) return@withContext null
 
-                // Prefer genres with at least 2 essential albums, fallback to any genre with >= 1
+                // Prefer genres with at least 2 albums, fallback to any genre with >= 1
                 val multiAlbumGenres = byGenreKey.filterValues { it.size >= 2 }.keys.toList()
                 val chosenKey = (multiAlbumGenres.ifEmpty { byGenreKey.keys.toList() }).random()
                 val chosenGenreName = displayNames[chosenKey] ?: chosenKey
@@ -3698,7 +3760,7 @@ data class JellyfinHomeTopPick(
                             artist = item.albumArtist ?: item.artists?.firstOrNull() ?: "Unknown Artist",
                             imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
                             isFavorite = item.userData?.isFavorite == true,
-                            isEssential = true,
+                            isEssential = resolveIsEssential(item.tags),
                             isExplicit = explicit
                         )
                     }
