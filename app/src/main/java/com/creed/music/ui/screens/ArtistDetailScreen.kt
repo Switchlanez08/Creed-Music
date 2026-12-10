@@ -75,6 +75,16 @@ fun ArtistDetailScreen(
 ) {
     var detail by remember { mutableStateOf<JellyfinArtistDetail?>(null) }
     val colors = rememberDetailAdaptiveColors(detail?.heroImageUrl)
+    androidx.compose.runtime.SideEffect {
+        ActiveScreenTheme.activeTopUrl = detail?.heroImageUrl
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            if (ActiveScreenTheme.activeTopUrl == detail?.heroImageUrl) {
+                ActiveScreenTheme.activeTopUrl = null
+            }
+        }
+    }
     var isLoading by remember { mutableStateOf(true) }
     var showBio by remember { mutableStateOf(false) }
     var showAllTopSongs by remember { mutableStateOf(false) }
