@@ -106,11 +106,18 @@ private fun clampDetailHsl(argb: Int): AppColors {
             onAccent = Color.White
         )
     } else {
-        val mappedSat = if (sat < 0.06f) sat else sat.coerceIn(0.18f, 0.48f)
-        val mappedLight = light.coerceIn(0.26f, 0.36f)
+        // Any saturation below 0.14f is visually grayscale/neutral (prevents B&W photos from turning green/olive)
+        val isNeutral = sat < 0.14f
+        val mappedSat = if (isNeutral) 0f else sat.coerceIn(0.20f, 0.48f)
+        // Keep predominantly black covers (like Dr. Dre 2001) deep charcoal instead of washed-out grey
+        val mappedLight = when {
+            light < 0.14f && isNeutral -> 0.13f
+            light < 0.16f -> light.coerceIn(0.16f, 0.24f)
+            else -> light.coerceIn(0.25f, 0.34f)
+        }
         val bg = Color(ColorUtils.HSLToColor(floatArrayOf(hue, mappedSat, mappedLight)))
-        val card = Color(ColorUtils.HSLToColor(floatArrayOf(hue, mappedSat, (mappedLight - 0.04f).coerceAtLeast(0.16f))))
-        val bar = Color(ColorUtils.HSLToColor(floatArrayOf(hue, (mappedSat * 0.85f), (mappedLight - 0.07f).coerceAtLeast(0.14f)))).copy(alpha = 0.98f)
+        val card = Color(ColorUtils.HSLToColor(floatArrayOf(hue, mappedSat, (mappedLight - 0.04f).coerceAtLeast(0.10f))))
+        val bar = Color(ColorUtils.HSLToColor(floatArrayOf(hue, (mappedSat * 0.85f), (mappedLight - 0.06f).coerceAtLeast(0.09f)))).copy(alpha = 0.98f)
         val ink = Color.White
         AppColors(
             isOledDark = true,
@@ -132,27 +139,38 @@ private fun clampDetailHsl(argb: Int): AppColors {
 }
 
 private fun pickUnifiedPrimaryRgb(palette: Palette): Int {
+    val totalPop = palette.swatches.sumOf { it.population }.coerceAtLeast(1)
     val maxPop = palette.swatches.maxOfOrNull { it.population }?.coerceAtLeast(1) ?: 1
-    // Balance population (what your eye sees most) with moderate saturation preference,
-    // while penalizing near-black borders (like the black bars on Loodi) and pure white backgrounds.
-    val best = palette.swatches
-        .filter { it.population >= maxPop * 0.05f }
+
+    val blackPop = palette.swatches.filter { it.hsl[2] < 0.12f }.sumOf { it.population }
+    val isPredominantlyBlack = blackPop.toFloat() / totalPop.toFloat() >= 0.72f
+
+    // Look for genuinely chromatic swatches (sat >= 0.16f) first so real colors (like DAMN. red or STATIC crimson)
+    // beat white shirts / grey concrete, without amplifying tiny JPEG compression noise.
+    val bestChromatic = palette.swatches
+        .filter { it.population >= maxPop * 0.04f && it.hsl[1] >= 0.16f && it.hsl[2] in 0.10f..0.88f }
         .maxByOrNull { swatch ->
             val sat = swatch.hsl[1]
-            val light = swatch.hsl[2]
             val popRatio = swatch.population.toFloat() / maxPop.toFloat()
-            val borderPenalty = when {
-                light < 0.09f -> 0.12f   // Ignore black letterbox bars
-                light > 0.92f -> 0.20f   // Ignore white margins
-                else -> 1.0f
-            }
-            (popRatio * 1.8f + sat * 1.1f) * borderPenalty
+            popRatio * 1.6f + sat * 1.5f
         }
-        ?: palette.dominantSwatch
-        ?: palette.vibrantSwatch
-        ?: palette.mutedSwatch
 
-    return best?.rgb ?: Color(0xFF1E293B).toArgb()
+    // If the cover is 72%+ pure black (e.g. Dr. Dre 2001) and only has tiny accent pixels, keep it deep charcoal
+    if (isPredominantlyBlack && (bestChromatic == null || bestChromatic.population < totalPop * 0.12f)) {
+        return Color(0xFF161618).toArgb()
+    }
+
+    if (bestChromatic != null) {
+        return bestChromatic.rgb
+    }
+
+    // Monochrome / grayscale cover (e.g. OCTANE): return true neutral charcoal (sat = 0) so it never tints green
+    val dominantLight = palette.dominantSwatch?.hsl?.get(2) ?: 0.22f
+    if (dominantLight >= 0.86f) {
+        return Color(0xFFECECEE).toArgb()
+    }
+    val neutralL = dominantLight.coerceIn(0.14f, 0.26f)
+    return ColorUtils.HSLToColor(floatArrayOf(0f, 0f, neutralL))
 }
 
 private fun buildUnifiedNowPlayingGradient(primaryArgb: Int): Triple<Color, Color, Color> {
@@ -164,18 +182,22 @@ private fun buildUnifiedNowPlayingGradient(primaryArgb: Int): Triple<Color, Colo
 
     // Ultra-bright near-white covers get a clean luminous light gradient matching Detail pages
     if (rawLight >= 0.86f && rawSat <= 0.12f) {
-        val sat = rawSat.coerceIn(0.03f, 0.10f)
+        val sat = rawSat.coerceIn(0.0f, 0.08f)
         val top = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.93f)))
         val mid = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.89f)))
         val bot = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.84f)))
         return Triple(top, mid, bot)
     }
 
-    // Same hue from top to bottom (no clashing brown/orange bottom), centered around Detail's 0.31f lightness
-    val baseSat = if (rawSat < 0.06f) rawSat else rawSat.coerceIn(0.32f, 0.62f)
-    val top = Color(ColorUtils.HSLToColor(floatArrayOf(hue, baseSat, 0.37f)))
-    val mid = Color(ColorUtils.HSLToColor(floatArrayOf(hue, (baseSat * 0.94f).coerceIn(0f, 0.60f), 0.29f)))
-    val bot = Color(ColorUtils.HSLToColor(floatArrayOf(hue, (baseSat * 0.86f).coerceIn(0f, 0.56f), 0.20f)))
+    val isNeutral = rawSat < 0.14f
+    val baseSat = if (isNeutral) 0f else rawSat.coerceIn(0.28f, 0.60f)
+    val topL = if (rawLight < 0.15f && isNeutral) 0.18f else 0.36f
+    val midL = if (rawLight < 0.15f && isNeutral) 0.13f else 0.28f
+    val botL = if (rawLight < 0.15f && isNeutral) 0.09f else 0.19f
+
+    val top = Color(ColorUtils.HSLToColor(floatArrayOf(hue, baseSat, topL)))
+    val mid = Color(ColorUtils.HSLToColor(floatArrayOf(hue, (baseSat * 0.94f).coerceIn(0f, 0.58f), midL)))
+    val bot = Color(ColorUtils.HSLToColor(floatArrayOf(hue, (baseSat * 0.86f).coerceIn(0f, 0.54f), botL)))
     return Triple(top, mid, bot)
 }
 
