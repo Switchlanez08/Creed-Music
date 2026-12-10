@@ -400,14 +400,12 @@ data class JellyfinHomeTopPick(
                     "?UserId=$userId" +
                     "&DeviceId=$deviceId" +
                     "&PlaySessionId=$sessionId" +
-                    "&Container=ts" +
-                    "&AudioCodec=aac" +
+                    "&Container=mp3" +
+                    "&AudioCodec=mp3" +
                     "&AudioBitRate=$targetBitrate" +
                     "&MaxStreamingBitrate=$targetBitrate" +
-                    "&TranscodingContainer=ts" +
-                    "&SegmentContainer=ts" +
-                    "&TranscodingProtocol=hls" +
-                    "&BreakOnNonKeyFrames=true" +
+                    "&TranscodingContainer=mp3" +
+                    "&TranscodingProtocol=http" +
                     "&api_key=$token"
         }
     }
@@ -436,7 +434,59 @@ data class JellyfinHomeTopPick(
         }
     }
 
-    private val normalizationCache = mutableMapOf<UUID, Float>()
+    private val normalizationCache = java.util.concurrent.ConcurrentHashMap<UUID, Float>()
+    private const val NORM_PREFS_NAME = "jellyfin_normalization_cache"
+
+    private fun loadPersistedNormalizations(context: Context) {
+        if (normalizationCache.isNotEmpty()) return
+        runCatching {
+            val prefs = context.getSharedPreferences(NORM_PREFS_NAME, Context.MODE_PRIVATE)
+            for ((k, v) in prefs.all) {
+                val uuid = runCatching { UUID.fromString(k) }.getOrNull() ?: continue
+                val mult = (v as? Float) ?: continue
+                normalizationCache[uuid] = mult
+            }
+        }
+    }
+
+    private fun saveNormalizationToDisk(itemId: UUID, multiplier: Float) {
+        appContext?.getSharedPreferences(NORM_PREFS_NAME, Context.MODE_PRIVATE)?.edit {
+            putFloat(itemId.toString(), multiplier)
+        }
+    }
+
+    fun getCachedNormalizationMultiplier(itemId: UUID): Float? = normalizationCache[itemId]
+
+    suspend fun prefetchNormalizationMultipliers(itemIds: List<UUID>) =
+        withContext(Dispatchers.IO) {
+            val missing = itemIds.distinct().filter { !normalizationCache.containsKey(it) }.take(60)
+            if (missing.isEmpty()) return@withContext
+            val currentApi = api ?: return@withContext
+            val currentUserId = userId ?: return@withContext
+
+            runCatching {
+                val res = currentApi.get<BaseItemDtoQueryResult>(
+                    pathTemplate = "/Users/$currentUserId/Items",
+                    queryParameters = mapOf(
+                        "Ids" to missing.joinToString(","),
+                        "Fields" to "NormalizationGain"
+                    )
+                ).content
+
+                val prefsEditor = appContext?.getSharedPreferences(NORM_PREFS_NAME, Context.MODE_PRIVATE)?.edit()
+                for (dto in res.items) {
+                    val gainDb = dto.normalizationGain
+                    val mult = if (gainDb != null) {
+                        10.0.pow(gainDb.toDouble() / 20.0).toFloat().coerceIn(0.25f, 1.0f)
+                    } else {
+                        1.0f
+                    }
+                    normalizationCache[dto.id] = mult
+                    prefsEditor?.putFloat(dto.id.toString(), mult)
+                }
+                prefsEditor?.apply()
+            }
+        }
 
     /**
      * Fetches Jellyfin's ReplayGain / LUFS NormalizationGain (in dB) and converts it
@@ -467,6 +517,7 @@ data class JellyfinHomeTopPick(
                     1.0f
                 }
                 normalizationCache[itemId] = multiplier
+                saveNormalizationToDisk(itemId, multiplier)
                 multiplier
             } catch (_: Throwable) {
                 1.0f
@@ -605,6 +656,7 @@ data class JellyfinHomeTopPick(
 
     fun init(context: Context) {
         appContext = context.applicationContext
+        loadPersistedNormalizations(context.applicationContext)
         if (jellyfin == null) {
             jellyfin = createJellyfin {
                 this.context = context.applicationContext
