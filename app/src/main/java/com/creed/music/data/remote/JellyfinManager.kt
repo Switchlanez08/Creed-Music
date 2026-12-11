@@ -660,7 +660,7 @@ data class JellyfinHomeTopPick(
         if (jellyfin == null) {
             jellyfin = createJellyfin {
                 this.context = context.applicationContext
-                clientInfo = ClientInfo(name = "Creed Music", version = "1.0.0")
+                clientInfo = ClientInfo(name = "Creed Music", version = "1.1.0")
                 deviceInfo = org.jellyfin.sdk.model.DeviceInfo(
                     id = "creed-music-${android.os.Build.MODEL.replace(" ", "-")}",
                     name = android.os.Build.MODEL
