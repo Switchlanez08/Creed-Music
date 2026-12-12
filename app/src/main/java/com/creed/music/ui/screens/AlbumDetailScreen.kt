@@ -132,7 +132,7 @@ fun AlbumDetailScreen(
         }
     }
 
-    LaunchedEffect(albumId) {
+    LaunchedEffect(albumId, LibrarySyncManager.syncVersion) {
         if (albumId != null) {
             // 0. Instant cached snapshot OR local Room database tracklist (0ms)
             val cached = JellyfinManager.getAlbumDetails(albumId, forceNetwork = false)

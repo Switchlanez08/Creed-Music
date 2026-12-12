@@ -70,7 +70,7 @@ fun GenreDetailScreen(
         activeSection = null
     }
 
-    LaunchedEffect(genreName) {
+    LaunchedEffect(genreName, LibrarySyncManager.syncVersion) {
         isLoading = true
         detail = JellyfinManager.getGenreDetails(genreName)
         isLoading = false

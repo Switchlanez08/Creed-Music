@@ -69,7 +69,7 @@ fun NewScreen(
         activeSection = null
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(LibrarySyncManager.syncVersion) {
         content = JellyfinManager.getNewTabContent()
         isLoading = false
     }

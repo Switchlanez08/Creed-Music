@@ -43,7 +43,7 @@ fun RadioScreen() {
     var stations by remember { mutableStateOf<List<PlayingTrack>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(LibrarySyncManager.syncVersion) {
         stations = JellyfinManager.getRadioStations()
         isLoading = false
     }

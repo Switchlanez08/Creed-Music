@@ -1,6 +1,8 @@
 package com.creed.music
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -17,6 +19,9 @@ object LibrarySyncManager {
     private var appContext: Context? = null
     @Volatile
     private var isSyncing = false
+
+    var syncVersion by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
 
     fun init(context: Context) {
         if (appContext == null) {
@@ -144,6 +149,7 @@ object LibrarySyncManager {
                 async { runCatching { JellyfinManager.getMoodPlaylists(forceNetwork = true) } }
             ).awaitAll()
 
+            syncVersion++
             android.util.Log.d("LibrarySyncManager", "Fast delta sync completed (${recentAlbums.size} recent albums)")
         } catch (e: Throwable) {
             android.util.Log.e("LibrarySyncManager", "Delta sync failed", e)
@@ -158,31 +164,29 @@ object LibrarySyncManager {
         isSyncing = true
 
         try {
-            // 1. Sync Artists & prune deleted ones
+            // 1. Sync Artists & prune deleted/revoked ones (case-insensitive UUID match)
             val artists = JellyfinManager.getArtists(forceNetwork = true)
+            val remoteArtistIds = artists.map { it.id.toString().lowercase() }.toSet()
+            currentDao.getAllArtistsOnce()
+                .map { it.id }
+                .filter { it.lowercase() !in remoteArtistIds }
+                .chunked(500)
+                .forEach { currentDao.deleteArtistsByIds(it) }
             if (artists.isNotEmpty()) {
-                val remoteArtistIds = artists.map { it.id.toString() }.toSet()
-                currentDao.getAllArtistsOnce()
-                    .map { it.id }
-                    .filter { it !in remoteArtistIds }
-                    .chunked(500)
-                    .forEach { currentDao.deleteArtistsByIds(it) }
-
                 currentDao.upsertArtists(
                     artists.map { ArtistEntity(id = it.id.toString(), name = it.name, imageUrl = it.imageUrl) }
                 )
             }
 
-            // 2. Fetch Tracks, prune deleted ones, and upsert current catalog
+            // 2. Fetch Tracks, prune deleted/revoked ones, and upsert current catalog
             val tracks = JellyfinManager.getAllSongs(forceNetwork = true)
+            val remoteTrackIds = tracks.map { it.id.toString().lowercase() }.toSet()
+            currentDao.getAllTracksOnce()
+                .map { it.id }
+                .filter { it.lowercase() !in remoteTrackIds }
+                .chunked(500)
+                .forEach { currentDao.deleteTracksByIds(it) }
             if (tracks.isNotEmpty()) {
-                val remoteTrackIds = tracks.map { it.id.toString() }.toSet()
-                currentDao.getAllTracksOnce()
-                    .map { it.id }
-                    .filter { it !in remoteTrackIds }
-                    .chunked(500)
-                    .forEach { currentDao.deleteTracksByIds(it) }
-
                 currentDao.upsertTracks(
                     tracks.map { song ->
                         TrackEntity(
@@ -213,20 +217,19 @@ object LibrarySyncManager {
                 .map { it.albumTitle.lowercase().trim() }
                 .toSet()
 
-            // 3. Sync Albums, prune deleted ones, and preserve DateCreated order
+            // 3. Sync Albums, prune deleted/revoked ones, and preserve DateCreated order
             val albums = JellyfinManager.getAlbums(forceNetwork = true)
             val recentOrderIds = JellyfinManager.getAlbums(recentlyAdded = true, limit = 50, forceNetwork = true)
                 .mapIndexed { idx, album -> album.id to (1_000_000L - idx) }
                 .toMap()
 
+            val remoteAlbumIds = albums.map { it.id.toString().lowercase() }.toSet()
+            currentDao.getAllAlbumsOnce()
+                .map { it.id }
+                .filter { it.lowercase() !in remoteAlbumIds }
+                .chunked(500)
+                .forEach { currentDao.deleteAlbumsByIds(it) }
             if (albums.isNotEmpty()) {
-                val remoteAlbumIds = albums.map { it.id.toString() }.toSet()
-                currentDao.getAllAlbumsOnce()
-                    .map { it.id }
-                    .filter { it !in remoteAlbumIds }
-                    .chunked(500)
-                    .forEach { currentDao.deleteAlbumsByIds(it) }
-
                 currentDao.upsertAlbums(
                     albums.mapIndexed { idx, album ->
                         val titleKey = album.title.lowercase().trim()
@@ -258,10 +261,10 @@ object LibrarySyncManager {
 
             // 4. Sync Playlists & prune deleted ones
             val playlists = JellyfinManager.getPlaylists(forceNetwork = true)
-            val remotePlaylistIds = playlists.map { it.id.toString() }.toSet()
+            val remotePlaylistIds = playlists.map { it.id.toString().lowercase() }.toSet()
             currentDao.getAllPlaylistsOnce()
                 .map { it.id }
-                .filter { it !in remotePlaylistIds }
+                .filter { it.lowercase() !in remotePlaylistIds }
                 .chunked(500)
                 .forEach { currentDao.deletePlaylistsByIds(it) }
 
@@ -274,6 +277,7 @@ object LibrarySyncManager {
             }
 
             markFullSyncCompleted()
+            syncVersion++
             android.util.Log.d("LibrarySyncManager", "Synced ${albums.size} albums, ${tracks.size} tracks")
 
             // Silently pre-warm artist extras in background so artist pages open instantaneously
@@ -300,6 +304,22 @@ object LibrarySyncManager {
         }
     }
     suspend fun syncAllCaches() = withContext(Dispatchers.IO) {
+        var waitMs = 0
+        while (isSyncing && waitMs < 5000) {
+            kotlinx.coroutines.delay(100)
+            waitMs += 100
+        }
+
+        // Wipe local Room cache & disk snapshots so revoked folders/deleted items are completely gone
+        runCatching { LocalSnapshotCache.clearAll() }
+        db?.musicDao()?.let { dao ->
+            dao.clearAllArtists()
+            dao.clearAllAlbums()
+            dao.clearAllTracks()
+            dao.clearAllPlaylists()
+        }
+        syncVersion++
+
         // 1. Refresh core Room tables (Artists, Albums, Playlists, Songs)
         syncFullLibrary()
 
@@ -313,6 +333,8 @@ object LibrarySyncManager {
             async { runCatching { JellyfinManager.getMoodPlaylists(forceNetwork = true) } },
             async { runCatching { JellyfinManager.getNewReleasesForYou(forceNetwork = true) } }
         ).awaitAll()
+
+        syncVersion++
     }
 
     suspend fun syncAlbumDetail(albumId: UUID) = withContext(Dispatchers.IO) {

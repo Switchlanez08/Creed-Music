@@ -252,8 +252,8 @@ fun SearchScreen(
     var isSearching by remember { mutableStateOf(false) }
     val recentSearches = RecentSearchStore.items
 
-    // Load saved recent searches & Jellyfin Music Genres on open
-    LaunchedEffect(Unit) {
+    // Load saved recent searches & Jellyfin Music Genres on open (and refresh on sync)
+    LaunchedEffect(LibrarySyncManager.syncVersion) {
         RecentSearchStore.init(context)
         genres = JellyfinManager.getMusicGenres()
     }

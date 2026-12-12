@@ -57,7 +57,7 @@ fun MusicVideoScreen(
     var videos by remember { mutableStateOf<List<JellyfinMusicVideo>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(downloadedOnly) {
+    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion) {
         val allVideos = JellyfinManager.getMusicVideos()
         videos = if (downloadedOnly) allVideos.filter { DownloadManager.isDownloaded(it.id) } else allVideos
         isLoading = false

@@ -54,7 +54,7 @@ fun AlbumScreen(
     var albums by remember { mutableStateOf<List<JellyfinAlbum>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(downloadedOnly) {
+    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion) {
         if (downloadedOnly) {
             albums = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val downloadedIds = DownloadManager.getDownloadedTrackIds().toSet()

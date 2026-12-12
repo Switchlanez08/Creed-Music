@@ -77,7 +77,7 @@ fun PlaylistDetailScreen(
     var showFullNotesSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
-    LaunchedEffect(playlist.id) {
+    LaunchedEffect(playlist.id, LibrarySyncManager.syncVersion) {
         val cached = JellyfinManager.getPlaylistDetails(playlist.id, forceNetwork = false)
         if (cached != null) {
             detail = cached

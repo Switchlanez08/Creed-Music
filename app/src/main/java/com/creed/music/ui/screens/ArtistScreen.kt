@@ -54,7 +54,7 @@ fun ArtistScreen(
     var artists by remember { mutableStateOf<List<JellyfinArtist>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(downloadedOnly) {
+    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion) {
         val allArtists = JellyfinManager.getArtists()
         artists = if (downloadedOnly) {
             val downloadedArtistNames = JellyfinManager.getAllSongs()

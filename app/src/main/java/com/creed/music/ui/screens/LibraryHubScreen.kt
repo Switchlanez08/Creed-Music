@@ -64,7 +64,7 @@ fun LibraryHubScreen(
     var recentAlbums by remember { mutableStateOf<List<JellyfinAlbum>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(LibrarySyncManager.syncVersion) {
         recentAlbums = JellyfinManager.getAlbums(recentlyAdded = true, limit = 6)
         isLoading = false
     }

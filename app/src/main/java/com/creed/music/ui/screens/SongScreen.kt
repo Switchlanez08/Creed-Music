@@ -55,7 +55,7 @@ fun SongScreen(
     var songs by remember { mutableStateOf<List<PlayingTrack>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(downloadedOnly) {
+    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion) {
         if (downloadedOnly) {
             songs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val downloadedIds = DownloadManager.getDownloadedTrackIds().toSet()

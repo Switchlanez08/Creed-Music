@@ -65,6 +65,15 @@ interface MusicDao {
     @Query("DELETE FROM playlists")
     suspend fun clearAllPlaylists()
 
+    @Query("DELETE FROM artists")
+    suspend fun clearAllArtists()
+
+    @Query("DELETE FROM albums")
+    suspend fun clearAllAlbums()
+
+    @Query("DELETE FROM tracks")
+    suspend fun clearAllTracks()
+
     @Query("""
         SELECT * FROM albums 
         WHERE title LIKE '%' || :query || '%' 

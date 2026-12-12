@@ -53,7 +53,7 @@ fun PlaylistScreen(
     var playlists by remember { mutableStateOf<List<JellyfinPlaylist>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(downloadedOnly) {
+    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion) {
         val allPlaylists = JellyfinManager.getPlaylists()
         playlists = if (downloadedOnly) {
             allPlaylists.filter { pl ->

@@ -130,7 +130,7 @@ fun ArtistDetailScreen(
 
     val pageBg = colors.background
 
-    LaunchedEffect(artistId, artistName) {
+    LaunchedEffect(artistId, artistName, LibrarySyncManager.syncVersion) {
         // 0. Check local Room DB first (albums & top songs appear in 0ms; hold hero URL until coreDetail resolves Backdrop vs Primary so animated covers don't restart)
         val localInstant = JellyfinManager.getInstantLocalArtistDetail(artistId, artistName)
         if (localInstant != null) {

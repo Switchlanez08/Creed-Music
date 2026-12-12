@@ -107,7 +107,7 @@ fun HomeScreen(
     }
 
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(LibrarySyncManager.syncVersion) {
         kotlinx.coroutines.coroutineScope {
             val topPicksJob = async { JellyfinManager.getHomeTopPicks() }
             val recommendedJob = async { JellyfinManager.getRecommendedPlaylists() }
@@ -814,15 +814,15 @@ fun HomeScreen(
                                 isSyncingLibrary = true
                                 Toast.makeText(context, "Syncing library with server…", Toast.LENGTH_SHORT).show()
                                 scope.launch {
-                                    LibrarySyncManager.syncRecentDelta()
+                                    LibrarySyncManager.syncAllCaches()
                                     // Reload Home sections with freshly synced data
                                     topPicks = JellyfinManager.getHomeTopPicks(forceNetwork = true)
                                     recommendedPlaylists = JellyfinManager.getRecommendedPlaylists()
-                                    val recent = JellyfinManager.getRecentlyPlayedAlbums()
+                                    val recent = JellyfinManager.getRecentlyPlayedAlbums(forceNetwork = true)
                                     recentlyPlayed = recent
                                     stations = JellyfinManager.getStationsForYou()
-                                    moods = JellyfinManager.getMoodPlaylists()
-                                    newReleases = JellyfinManager.getNewReleasesForYou()
+                                    moods = JellyfinManager.getMoodPlaylists(forceNetwork = true)
+                                    newReleases = JellyfinManager.getNewReleasesForYou(forceNetwork = true)
                                     essentialGenreSection = JellyfinManager.getRandomHomeEssentialGenreSection()
                                     isSyncingLibrary = false
                                     Toast.makeText(context, "Library synced", Toast.LENGTH_SHORT).show()
