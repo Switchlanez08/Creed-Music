@@ -192,7 +192,12 @@ fun AlbumDetailScreen(
     if (showFullNotesSheet && displayDescription.isNotEmpty()) {
         ModalBottomSheet(
             onDismissRequest = { showFullNotesSheet = false },
-            containerColor = colors.surfaceGrouped,
+            containerColor = colors.background,
+            dragHandle = {
+                androidx.compose.material3.BottomSheetDefaults.DragHandle(
+                    color = colors.ink.copy(alpha = 0.28f)
+                )
+            },
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
         ) {
         Column(
