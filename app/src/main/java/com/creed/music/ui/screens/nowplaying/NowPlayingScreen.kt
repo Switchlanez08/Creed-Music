@@ -311,24 +311,32 @@ fun NowPlayingScreen(
         }
     }
 
-    var isFavourite by remember(track?.id) {
-        mutableStateOf(track?.id?.let { JellyfinManager.isTrackFavorite(it) } == true)
-    }
+    val favoriteContext = LocalContext.current
     val favScope = rememberCoroutineScope()
+
+    // Reading favoriteVersion makes this redraw whenever any favourite changes
+    @Suppress("UNUSED_VARIABLE")
+    val favVersion = JellyfinManager.favoriteVersion
+    val isFavourite = track?.id?.let { JellyfinManager.isTrackFavorite(it) } == true
 
     LaunchedEffect(track?.id) {
         val currentId = track?.id ?: return@LaunchedEffect
-        isFavourite = JellyfinManager.syncTrackFavoriteStatus(currentId)
+        JellyfinManager.syncTrackFavoriteStatus(currentId)
     }
 
     val toggleFavorite: () -> Unit = {
         val currentId = track?.id
         if (currentId != null) {
-            val optimistic = !isFavourite
-            isFavourite = optimistic
             favScope.launch {
-                val actual = JellyfinManager.toggleTrackFavorite(currentId)
-                isFavourite = actual
+                val newState = !JellyfinManager.isTrackFavorite(currentId)
+                val ok = JellyfinManager.setFavorite(currentId, newState)
+                if (!ok) {
+                    android.widget.Toast.makeText(
+                        favoriteContext,
+                        "Could not update favourite on server",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
     }

@@ -7,6 +7,8 @@ import com.creed.music.ui.screens.nowplaying.parseEnhancedLrcWords
 import com.creed.music.ui.screens.nowplaying.parseLrc
 import com.creed.music.ui.screens.nowplaying.parseTtml
 import kotlinx.coroutines.CoroutineScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -241,9 +243,27 @@ data class JellyfinHomeTopPick(
     val imageUrl: String?,
     val songCount: Int,
     val isFirst: Boolean
+
 )object JellyfinManager {
     private var jellyfin: Jellyfin? = null
-    private val favoriteTrackIds = mutableSetOf<UUID>()
+    private val favoriteTrackIds: MutableSet<UUID> =
+        java.util.Collections.synchronizedSet(mutableSetOf<UUID>())
+    private val pendingFavoriteWrites: MutableSet<UUID> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet<UUID>()
+
+    // Remembers when you last successfully changed a favourite, so a stale
+    // server answer can't undo it right after
+    private val recentFavoriteWrites = java.util.concurrent.ConcurrentHashMap<UUID, Long>()
+    private const val FAV_TRUST_MS = 30 * 1000L
+
+    // Screens read this so they redraw whenever a favourite changes
+    var favoriteVersion by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    private fun setLocalFavorite(itemId: UUID, isFav: Boolean) {
+        if (isFav) favoriteTrackIds.add(itemId) else favoriteTrackIds.remove(itemId)
+        favoriteVersion++
+    }
     private val blockedCuratorPrefix by lazy {
         String(android.util.Base64.decode("QXBwbGUgTXVzaWM=", android.util.Base64.DEFAULT))
     }
@@ -2356,7 +2376,7 @@ data class JellyfinHomeTopPick(
                         "${dt.dayOfMonth} $monthName ${dt.year}"
                     }
                     val isFav = artistDto.userData?.isFavorite ?: syncTrackFavoriteStatus(resolvedId)
-                    if (isFav) favoriteTrackIds.add(resolvedId) else favoriteTrackIds.remove(resolvedId)
+                    setLocalFavorite(resolvedId, isFav)
 
                     JellyfinArtistDetail(
                         id = resolvedId,
@@ -2537,7 +2557,7 @@ data class JellyfinHomeTopPick(
                     }
 
                     val isFav = artistDto.userData?.isFavorite == true
-                    if (isFav) favoriteTrackIds.add(resolvedId) else favoriteTrackIds.remove(resolvedId)
+                    setLocalFavorite(resolvedId, isFav)
 
                     val combinedGenres = (
                             resolveItemGenres(artistDto) +
@@ -2809,6 +2829,12 @@ data class JellyfinHomeTopPick(
         }
     suspend fun syncTrackFavoriteStatus(itemId: UUID): Boolean =
         withContext(Dispatchers.IO) {
+            if (itemId in pendingFavoriteWrites) return@withContext (itemId in favoriteTrackIds)
+            val lastWrite = recentFavoriteWrites[itemId]
+            if (lastWrite != null && System.currentTimeMillis() - lastWrite < FAV_TRUST_MS) {
+                android.util.Log.d("FavDebug", "sync $itemId skipped, trusting local=${itemId in favoriteTrackIds}")
+                return@withContext (itemId in favoriteTrackIds)
+            }
             val currentApi = api ?: return@withContext (itemId in favoriteTrackIds)
             val currentUserId = userId ?: return@withContext (itemId in favoriteTrackIds)
             runCatching {
@@ -2819,7 +2845,10 @@ data class JellyfinHomeTopPick(
                     )
                 ).content
                 val isFav = dto.userData?.isFavorite == true
-                if (isFav) favoriteTrackIds.add(itemId) else favoriteTrackIds.remove(itemId)
+                android.util.Log.d("FavDebug", "sync $itemId server=$isFav userDataNull=${dto.userData == null} local=${itemId in favoriteTrackIds}")
+                // A write may have started while we were waiting for the server
+                if (itemId in pendingFavoriteWrites) return@runCatching (itemId in favoriteTrackIds)
+                setLocalFavorite(itemId, isFav)
                 isFav
             }.getOrDefault(itemId in favoriteTrackIds)
         }
@@ -2829,47 +2858,56 @@ data class JellyfinHomeTopPick(
 
     suspend fun setFavorite(itemId: UUID, isFavorite: Boolean): Boolean =
         withContext(Dispatchers.IO) {
-            val currentApi = api ?: return@withContext false
-            val currentUserId = userId ?: return@withContext false
-            val baseUrl = currentApi.baseUrl?.trimEnd('/') ?: return@withContext false
-            val token = currentApi.accessToken ?: return@withContext false
+            pendingFavoriteWrites.add(itemId)
+            try {
+                // Update instantly so every screen shows the new state right away
+                setLocalFavorite(itemId, isFavorite)
 
-            runCatching {
-                val endpoint = "$baseUrl/UserFavoriteItems/$itemId?userId=$currentUserId"
-                val conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
-                    requestMethod = if (isFavorite) "POST" else "DELETE"
-                    val authHeader = buildMediaBrowserAuthHeader(token)
-                    setRequestProperty("Authorization", authHeader)
-                    setRequestProperty("Accept", "application/json")
-                    if (isFavorite) {
-                        doOutput = true
-                        setFixedLengthStreamingMode(0)
+                val currentApi = api
+                val currentUserId = userId
+                val baseUrl = currentApi?.baseUrl?.trimEnd('/')
+                val token = currentApi?.accessToken
+                if (currentApi == null || currentUserId == null || baseUrl == null || token == null) {
+                    setLocalFavorite(itemId, !isFavorite)
+                    return@withContext false
+                }
+
+                val ok = runCatching {
+                    val endpoint = "$baseUrl/UserFavoriteItems/$itemId?userId=$currentUserId"
+                    val conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = if (isFavorite) "POST" else "DELETE"
+                        val authHeader = buildMediaBrowserAuthHeader(token)
+                        setRequestProperty("Authorization", authHeader)
+                        setRequestProperty("Accept", "application/json")
+                        if (isFavorite) {
+                            doOutput = true
+                            setFixedLengthStreamingMode(0)
+                        }
                     }
-                }
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    val err = conn.errorStream?.bufferedReader()?.readText()
-                    android.util.Log.e("JellyfinManager", "setFavorite HTTP $code: $err")
-                }
-                conn.disconnect()
-
-                if (code in 200..299) {
-                    if (isFavorite) favoriteTrackIds.add(itemId) else favoriteTrackIds.remove(itemId)
-                    true
-                } else {
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        val err = conn.errorStream?.bufferedReader()?.readText()
+                        android.util.Log.e("JellyfinManager", "setFavorite HTTP $code: $err")
+                    }
+                    conn.disconnect()
+                    code in 200..299
+                }.getOrElse { e ->
+                    android.util.Log.e("JellyfinManager", "setFavorite exception", e)
                     false
                 }
-            }.getOrElse { e ->
-                android.util.Log.e("JellyfinManager", "setFavorite exception", e)
-                false
+
+                android.util.Log.d("FavDebug", "setFavorite $itemId -> $isFavorite ok=$ok")
+                // If the server rejected it, undo the instant update
+                if (!ok) setLocalFavorite(itemId, !isFavorite) else recentFavoriteWrites[itemId] = System.currentTimeMillis()
+                ok
+            } finally {
+                pendingFavoriteWrites.remove(itemId)
             }
         }
 
     suspend fun toggleTrackFavorite(itemId: UUID): Boolean {
-        val currentlyFav = isTrackFavorite(itemId)
-        val newFav = !currentlyFav
-        val success = setFavorite(itemId, newFav)
-        return if (success) newFav else currentlyFav
+        setFavorite(itemId, !isTrackFavorite(itemId))
+        return isTrackFavorite(itemId)
     }
 
     suspend fun getNewTabContent(
