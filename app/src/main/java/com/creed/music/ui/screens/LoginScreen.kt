@@ -175,21 +175,12 @@ fun LoginScreen(
             .imePadding()
             .padding(horizontal = 28.dp)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(76.dp)
-                .shadow(elevation = 12.dp, shape = RoundedCornerShape(20.dp))
-                .clip(RoundedCornerShape(20.dp))
-                .background(colors.accent)
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_home_emblem),
-                contentDescription = "App Logo",
-                tint = colors.onAccent,
-                modifier = Modifier.size(46.dp)
-            )
-        }
+        Icon(
+            painter = painterResource(id = R.drawable.ic_home_emblem),
+            contentDescription = "App Logo",
+            tint = colors.ink,
+            modifier = Modifier.size(64.dp)
+        )
 
         Spacer(modifier = Modifier.height(20.dp))
 
