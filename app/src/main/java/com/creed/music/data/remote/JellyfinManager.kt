@@ -1974,27 +1974,6 @@ data class JellyfinHomeTopPick(
             val token = currentApi.accessToken ?: ""
 
             try {
-                // 1. Collect AlbumArtist IDs directly from /Users/$currentUserId/Items (same endpoint HomeScreen uses)
-                val accessibleAlbumsRes = currentApi.get<BaseItemDtoQueryResult>(
-                    pathTemplate = "/Users/$currentUserId/Items",
-                    queryParameters = mapOf(
-                        "IncludeItemTypes" to BaseItemKind.MUSIC_ALBUM.serialName,
-                        "Recursive" to "true",
-                        "Fields" to "AlbumArtists",
-                        "Limit" to "2000"
-                    )
-                ).content
-
-                val allowedArtistIds = accessibleAlbumsRes.items
-                    .flatMap { it.albumArtists.orEmpty() }
-                    .map { it.id }
-                    .toSet()
-
-                if (allowedArtistIds.isEmpty()) {
-                    return@withContext emptyList()
-                }
-
-                // 2. Fetch AlbumArtists and strictly keep only those in allowedArtistIds
                 val allArtists = mutableListOf<JellyfinArtist>()
                 var startIndex = 0
                 val pageSize = 200
@@ -2013,30 +1992,28 @@ data class JellyfinHomeTopPick(
                         )
                     ).content
 
-                    val mapped = result.items
-                        .filter { it.id in allowedArtistIds }
-                        .map { item ->
-                            val hasImage = !item.imageTags.isNullOrEmpty()
-                            val photoUrl = if (hasImage) {
-                                "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token"
-                            } else {
-                                null
-                            }
-
-                            JellyfinArtist(
-                                id = item.id,
-                                name = item.name ?: "Unknown Artist",
-                                imageUrl = photoUrl
-                            )
+                    val mapped = result.items.map { item ->
+                        val hasImage = !item.imageTags.isNullOrEmpty()
+                        val photoUrl = if (hasImage) {
+                            "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token"
+                        } else {
+                            null
                         }
+
+                        JellyfinArtist(
+                            id = item.id,
+                            name = item.name ?: "Unknown Artist",
+                            imageUrl = photoUrl
+                        )
+                    }
 
                     allArtists.addAll(mapped)
 
                     val totalCount = result.totalRecordCount
-                    if (result.items.isEmpty() || (totalCount > 0 && startIndex + result.items.size >= totalCount)) {
+                    if (mapped.isEmpty() || (totalCount > 0 && allArtists.size >= totalCount)) {
                         break
                     }
-                    startIndex += result.items.size
+                    startIndex += mapped.size
                 }
 
                 android.util.Log.d("JellyfinManager", "Loaded ${allArtists.size} permitted album artists")
