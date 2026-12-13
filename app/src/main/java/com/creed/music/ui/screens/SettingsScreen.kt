@@ -106,10 +106,10 @@ enum class AudioQualityTier(
     val subtitle: String,
     val maxBitrate: Int?
 ) {
-    HIGH_EFFICIENCY("High Efficiency", "AAC with low data usage", 128_000),
+    HIGH_EFFICIENCY("High Efficiency", "HE-AAC 64 kbps with low data usage", 64_000),
     HIGH_QUALITY("High Quality", "AAC 256 kbps", 256_000),
     LOSSLESS("Lossless", "FLAC/ALAC up to 24-bit/48 kHz", null),
-    HI_RES_LOSSLESS("Hi-Res Lossless", "FLAC/ALAC up to 24-bit/192 kHz", null)
+    HI_RES_LOSSLESS("Hi-Res Lossless", "FLAC/ALAC above 48 kHz up to 24-bit/192 kHz", null)
 }
 
 enum class CrossfadeMode(val title: String) {

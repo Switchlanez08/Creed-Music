@@ -153,7 +153,7 @@ fun AlbumDetailScreen(
                 }
             }
 
-            // 2. Background Full Refresh: Adds Description, Copyright, Music Videos & More by Artist
+            // 2. Background Full Refresh: Resolves Hi-Res Lossless / MediaSources, Description, Copyright, Videos & More
             val fresh = JellyfinManager.getAlbumDetails(albumId, forceNetwork = true)
             if (fresh != null) {
                 detail = fresh
@@ -161,6 +161,7 @@ fun AlbumDetailScreen(
             }
             isLoading = false
         }
+
     }
 
     val displayTitle = detail?.title ?: albumTitle

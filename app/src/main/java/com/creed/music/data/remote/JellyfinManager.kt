@@ -475,6 +475,75 @@ data class JellyfinHomeTopPick(
         }
     }
 
+    private val audioDetailsCache = java.util.concurrent.ConcurrentHashMap<UUID, Pair<String?, String>>()
+
+    suspend fun getTrackAudioDetails(itemId: UUID): Pair<String?, String>? =
+        withContext(Dispatchers.IO) {
+            audioDetailsCache[itemId]?.let { return@withContext it }
+
+            val currentApi = api ?: return@withContext null
+            val currentUserId = userId ?: return@withContext null
+
+            runCatching {
+                val res = currentApi.get<BaseItemDtoQueryResult>(
+                    pathTemplate = "/Users/$currentUserId/Items",
+                    queryParameters = mapOf(
+                        "Ids" to itemId.toString(),
+                        "Fields" to "MediaSources"
+                    )
+                ).content
+
+                val item = res.items.firstOrNull() ?: return@runCatching null
+                val source = item.mediaSources?.firstOrNull() ?: return@runCatching null
+                val audioStream = source.mediaStreams?.firstOrNull {
+                    it.type == org.jellyfin.sdk.model.api.MediaStreamType.AUDIO
+                } ?: return@runCatching null
+
+                val (isLossless, qualityLabel) = formatAudioQuality(
+                    container = source.container,
+                    codec = audioStream.codec,
+                    profile = audioStream.profile,
+                    channelLayout = audioStream.channelLayout,
+                    channels = audioStream.channels,
+                    bitDepth = audioStream.bitDepth,
+                    sampleRate = audioStream.sampleRate,
+                    bitRate = audioStream.bitRate
+                )
+
+                val bitDepth = audioStream.bitDepth
+                val sampleRate = audioStream.sampleRate
+                val codecUpper = (audioStream.codec ?: source.container ?: "").uppercase()
+
+                val khzText = sampleRate?.let { sr ->
+                    val khz = sr / 1000.0
+                    if (sr % 1000 == 0) "${sr / 1000} kHz"
+                    else String.format(java.util.Locale.US, "%.1f kHz", khz)
+                }
+
+                val specPrefix = listOfNotNull(
+                    bitDepth?.let { "$it-bit" },
+                    khzText
+                ).joinToString("/")
+
+                val details = when {
+                    qualityLabel == "Dolby Atmos" ->
+                        listOfNotNull(specPrefix.takeIf { it.isNotEmpty() }, "Dolby Atmos").joinToString(" ")
+                    isLossless && specPrefix.isNotEmpty() ->
+                        listOfNotNull(specPrefix, codecUpper.takeIf { it.isNotEmpty() }, qualityLabel ?: "Lossless").joinToString(" ")
+                    isLossless ->
+                        listOfNotNull(codecUpper.takeIf { it.isNotEmpty() }, qualityLabel ?: "Lossless").joinToString(" ")
+                    specPrefix.isNotEmpty() && codecUpper.isNotEmpty() ->
+                        "$specPrefix $codecUpper"
+                    else ->
+                        qualityLabel ?: "High Efficiency Audio"
+                }
+
+                val pair = qualityLabel to details
+                audioDetailsCache[itemId] = pair
+                pair
+            }.getOrNull()
+        }
+
     fun getCachedNormalizationMultiplier(itemId: UUID): Float? = normalizationCache[itemId]
 
     suspend fun prefetchNormalizationMultipliers(itemIds: List<UUID>) =
@@ -829,19 +898,23 @@ data class JellyfinHomeTopPick(
             return false to "Dolby Atmos"
         }
 
-        // 2. Lossless vs. Hi-Res Lossless (Hi-Res requires > 48 kHz or bitDepth > 16)
+        // 2. Lossless vs. Hi-Res Lossless (Hi-Res: > 48 kHz, > 16-bit, or > 1,450 kbps lossless)
         val isLossless = cleanContainer in listOf("flac", "alac", "wav", "aiff", "ape", "dsf", "wv") ||
                 cleanCodec in listOf("flac", "alac", "pcm", "pcm_s16le", "pcm_s24le", "ape", "dsd") ||
-                (cleanContainer == "m4a" && kbps > 600)
+                (cleanContainer == "m4a" && (kbps > 450 || (bitDepth != null && bitDepth >= 16)))
 
         if (isLossless) {
-            val isHiRes = (sampleRate != null && sampleRate > 48000) || (bitDepth != null && bitDepth > 16)
+            val isHiRes = sampleRate != null && sampleRate > 48000
             val label = if (isHiRes) "Hi-Res Lossless" else "Lossless"
             return true to label
         }
 
-        // 3. High Quality lossy
-        val lossyLabel = if (kbps >= 256) "High Quality" else null
+        // 3. Lossy tiers: High Quality (>= 192 kbps) vs High Efficiency (< 192 kbps)
+        val lossyLabel = when {
+            kbps >= 192 -> "High Quality"
+            kbps > 0 || cleanCodec.isNotEmpty() || cleanContainer.isNotEmpty() -> "High Efficiency"
+            else -> null
+        }
         return false to lossyLabel
     }
 

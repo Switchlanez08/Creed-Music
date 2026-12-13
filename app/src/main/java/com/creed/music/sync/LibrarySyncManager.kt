@@ -229,6 +229,10 @@ object LibrarySyncManager {
                 .filter { it.lowercase() !in remoteAlbumIds }
                 .chunked(500)
                 .forEach { currentDao.deleteAlbumsByIds(it) }
+            val tracksByAlbumId = tracks
+                .filter { it.albumId != null }
+                .groupBy { it.albumId!!.toString().lowercase() }
+
             if (albums.isNotEmpty()) {
                 currentDao.upsertAlbums(
                     albums.mapIndexed { idx, album ->
@@ -237,6 +241,10 @@ object LibrarySyncManager {
                         val inheritedExplicit = album.isExplicit ||
                                 fullKey in explicitAlbumKeys ||
                                 titleKey in explicitAlbumTitlesOnly
+                        val albumTracks = tracksByAlbumId[album.id.toString().lowercase()].orEmpty()
+                        val bestQualityLabel = albumTracks.firstOrNull { it.losslessLabel?.startsWith("Hi-Res") == true }?.losslessLabel
+                            ?: albumTracks.firstOrNull { it.isLossless }?.losslessLabel
+                            ?: albumTracks.firstOrNull { it.losslessLabel != null }?.losslessLabel
 
                         AlbumEntity(
                             id = album.id.toString(),
@@ -244,8 +252,8 @@ object LibrarySyncManager {
                             artistName = album.artist,
                             artistId = null,
                             genreAndYear = "Music",
-                            isLossless = false,
-                            losslessLabel = null,
+                            isLossless = albumTracks.any { it.isLossless },
+                            losslessLabel = bestQualityLabel,
                             isExplicit = inheritedExplicit,
                             isFavorite = album.isFavorite,
                             description = "",

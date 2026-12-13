@@ -34,7 +34,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -160,12 +162,42 @@ fun AlbumScreen(
                 CircularProgressIndicator(color = colors.ink)
             }
         } else {
+            val scope = rememberCoroutineScope()
+            fun playFilteredAlbums(shuffled: Boolean) {
+                if (filteredAlbums.isEmpty()) return
+                scope.launch {
+                    val albumIds = filteredAlbums.map { it.id.toString() }.toSet()
+                    val downloadedIds = if (downloadedOnly) DownloadManager.getDownloadedTrackIds().toSet() else emptySet()
+                    val tracks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val allSongs = JellyfinManager.getAllSongs()
+                        val matching = allSongs.filter { track ->
+                            val inAlbum = track.albumId?.toString() in albumIds ||
+                                    filteredAlbums.any {
+                                        it.title.equals(track.albumTitle, ignoreCase = true) &&
+                                                track.artist.contains(it.artist, ignoreCase = true)
+                                    }
+                            inAlbum && (!downloadedOnly || track.id in downloadedIds)
+                        }
+                        if (shuffled) matching.shuffled() else matching
+                    }
+                    if (tracks.isNotEmpty()) {
+                        if (shuffled && !PlayerManager.isShuffleEnabled) {
+                            PlayerManager.toggleShuffle()
+                        }
+                        PlayerManager.playTracks(tracks, 0)
+                    }
+                }
+            }
+
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 170.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 item {
-                    PlayShuffleRow()
+                    PlayShuffleRow(
+                        onPlayClick = { playFilteredAlbums(shuffled = false) },
+                        onShuffleClick = { playFilteredAlbums(shuffled = true) }
+                    )
                 }
 
                 items(filteredAlbums.chunked(2)) { pair ->

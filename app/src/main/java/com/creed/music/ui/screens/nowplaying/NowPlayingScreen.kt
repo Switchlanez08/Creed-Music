@@ -127,6 +127,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import com.creed.music.AnimatedCoverManager
 import com.creed.music.AppSettingsManager
@@ -189,7 +190,6 @@ private enum class QueueSection { History, Continue, Autoplay }
 @Suppress("UnusedPrivateMember", "UNUSED")
 private enum class Glyph { Play, Pause, Rewind, Forward }
 private data class QueueEntry(val item: NowPlayingListItem, val originalIndex: Int)
-private data class PinnedState(val section: QueueSection, val translationY: Float, val cutY: Float)
 
 /* ───────────────────────────────── Main screen ───────────────────────────────── */
 
@@ -248,25 +248,69 @@ fun NowPlayingScreen(
     val activeStreamBitrate = AppSettingsManager.resolveActiveStreamBitrate(context)
     val isTranscodingActive = !displayIsVideo && !isDownloaded && activeStreamBitrate != null
 
+    var fetchedQualityInfo by remember(track?.id) { mutableStateOf<Pair<String?, String>?>(null) }
+    LaunchedEffect(track?.id, displayIsVideo, isTranscodingActive) {
+        val currentId = track?.id
+        fetchedQualityInfo = if (currentId != null && !displayIsVideo && !isTranscodingActive) {
+            JellyfinManager.getTrackAudioDetails(currentId)
+        } else {
+            null
+        }
+    }
+
+    val liveAudioFormat = PlayerManager.exoPlayer?.audioFormat
+    val liveSampleRate = liveAudioFormat?.sampleRate?.takeIf { it > 0 }
+    val liveBitDepth = when (liveAudioFormat?.pcmEncoding) {
+        C.ENCODING_PCM_8BIT -> 8
+        C.ENCODING_PCM_16BIT -> 16
+        C.ENCODING_PCM_24BIT -> 24
+        C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 24
+        else -> null
+    }
+    val liveIsHiRes = liveSampleRate != null && liveSampleRate > 48_000
+
+    val resolvedLosslessLabel = when {
+        fetchedQualityInfo?.first != null -> fetchedQualityInfo!!.first
+        liveIsHiRes && (track?.isLossless == true || isLossless) -> "Hi-Res Lossless"
+        else -> track?.losslessLabel
+    }
+
+    val liveFallbackDetails = remember(liveSampleRate, liveBitDepth, resolvedLosslessLabel) {
+        val khz = liveSampleRate?.let { sr ->
+            if (sr % 1000 == 0) "${sr / 1000} kHz"
+            else String.format(java.util.Locale.US, "%.1f kHz", sr / 1000.0)
+        }
+        val spec = listOfNotNull(liveBitDepth?.let { "$it-bit" }, khz).joinToString("/")
+        if (spec.isNotEmpty()) "$spec ${resolvedLosslessLabel ?: "Lossless"}" else null
+    }
+
+    val resolvedAudioDetails = track?.audioDetails
+        ?: fetchedQualityInfo?.second
+        ?: liveFallbackDetails
+
     val isDolbyAtmos = !isTranscodingActive && (
-            track?.losslessLabel?.contains("Atmos", ignoreCase = true) == true ||
-                    track?.audioDetails?.contains("Atmos", ignoreCase = true) == true ||
-                    track?.audioDetails?.contains("Dolby", ignoreCase = true) == true
+            resolvedLosslessLabel?.contains("Atmos", ignoreCase = true) == true ||
+                    resolvedAudioDetails?.contains("Atmos", ignoreCase = true) == true ||
+                    resolvedAudioDetails?.contains("Dolby", ignoreCase = true) == true
             )
 
     val displayLossless =
-        !isTranscodingActive && !isDolbyAtmos && (track?.isLossless ?: isLossless)
+        !isTranscodingActive && !isDolbyAtmos && (
+                (track?.isLossless ?: isLossless) ||
+                        resolvedLosslessLabel?.contains("Lossless", ignoreCase = true) == true ||
+                        liveIsHiRes
+                )
     val displayExplicit = track?.isExplicit ?: isExplicit
 
     val qualityBadgeKey: String? = when {
         isTranscodingActive -> null
         isDolbyAtmos -> "spatial_audio"
-        track?.losslessLabel?.startsWith("Hi-Res") == true -> "hires_lossless"
+        resolvedLosslessLabel?.startsWith("Hi-Res") == true || (displayLossless && liveIsHiRes) -> "hires_lossless"
         displayLossless -> "lossless"
         else -> null
     }
 
-    val maxHeBitrate = AudioQualityTier.HIGH_EFFICIENCY.maxBitrate ?: 128_000
+    val maxHeBitrate = AudioQualityTier.HIGH_EFFICIENCY.maxBitrate ?: 64_000
     val displayQualityLabel = when {
         isTranscodingActive -> {
             if (activeStreamBitrate <= maxHeBitrate) {
@@ -278,22 +322,26 @@ fun NowPlayingScreen(
         isDolbyAtmos -> CustomIconPackManager.getLabel("spatial_audio", "Spatial Audio")
         qualityBadgeKey != null -> CustomIconPackManager.getLabel(
             qualityBadgeKey,
-            track?.losslessLabel ?: "Lossless"
+            resolvedLosslessLabel ?: if (qualityBadgeKey == "hires_lossless") "Hi-Res Lossless" else "Lossless"
         )
-        else -> track?.losslessLabel
+        else -> resolvedLosslessLabel
     }
 
     val displayQualityDetails = when {
         isTranscodingActive -> {
             if (activeStreamBitrate <= maxHeBitrate) {
-                "AAC 128 kbps"
+                "HE-AAC 64 kbps"
             } else {
                 "AAC 256 kbps"
             }
         }
-        isDolbyAtmos -> track.audioDetails ?: "${displayQualityLabel ?: "Spatial Audio"} · Multichannel"
-        else -> track?.audioDetails
-            ?: if (displayLossless) "16-bit/44.1 kHz Lossless" else "High Efficiency Audio"
+        isDolbyAtmos -> resolvedAudioDetails ?: "${displayQualityLabel ?: "Spatial Audio"} · Multichannel"
+        else -> resolvedAudioDetails
+            ?: when {
+                displayLossless -> "Lossless"
+                displayQualityLabel == "High Quality" -> "High Quality Audio"
+                else -> "High Efficiency Audio"
+            }
     }
 
     val screenBg = ScreenBackground
@@ -314,10 +362,10 @@ fun NowPlayingScreen(
     val favoriteContext = LocalContext.current
     val favScope = rememberCoroutineScope()
 
-    // Reading favoriteVersion makes this redraw whenever any favourite changes
-    @Suppress("UNUSED_VARIABLE")
-    val favVersion = JellyfinManager.favoriteVersion
-    val isFavourite = track?.id?.let { JellyfinManager.isTrackFavorite(it) } == true
+    // Reading favoriteVersion makes this redraw whenever any favorite changes
+    val isFavourite = remember(track?.id, JellyfinManager.favoriteVersion) {
+        track?.id?.let { JellyfinManager.isTrackFavorite(it) } == true
+    }
 
     LaunchedEffect(track?.id) {
         val currentId = track?.id ?: return@LaunchedEffect
@@ -864,7 +912,6 @@ fun NowPlayingScreen(
 
 /* ───────────────────────────────── Artwork view ───────────────────────────────── */
 
-@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun ArtworkContent(
     title: String,
@@ -1038,7 +1085,6 @@ private fun QueueContent(
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = if (showHistory) history.size + 1 else 0
     )
-    val density = LocalDensity.current
 
     val atTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
@@ -1170,19 +1216,6 @@ private fun QueueContent(
     }
 }
 
-private fun sectionOfKey(key: Any?): QueueSection? {
-    val k = key as? String ?: return null
-    return when {
-        k.startsWith("hist_") -> QueueSection.History
-        k.startsWith("cont_") -> QueueSection.Continue
-        k.startsWith("auto_") -> QueueSection.Autoplay
-        else -> null
-    }
-}
-
-private fun headerHeight(section: QueueSection): Dp =
-    if (section == QueueSection.History) HistoryHeaderHeight else SectionHeaderHeight
-
 @Composable
 private fun SectionHeader(section: QueueSection, album: String, onClear: () -> Unit) {
     when (section) {
@@ -1285,7 +1318,7 @@ private fun TogglePill(
     active: Boolean,
     onClick: () -> Unit,
     icon: ImageVector,
-    @Suppress("UNUSED_PARAMETER") description: String = "Autoplay",
+    description: String,
     modifier: Modifier = Modifier
 ) {
     val bg by animateColorAsState(
@@ -1702,8 +1735,8 @@ fun QueueSongRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(rowHeight)
-            .onGloballyPositioned { coords ->
-                rowTopPx = coords.positionInParent().y
+            .onGloballyPositioned { coordinates ->
+                rowTopPx = coordinates.positionInParent().y
             }
             .graphicsLayer {
                 if (isDragging) {
