@@ -661,12 +661,58 @@ data class JellyfinHomeTopPick(
                     val rawText = entry.optString("Text", "").trim()
                     if (rawText.isEmpty()) continue
 
+                    // 1. Check Jellyfin's native word-level Cues array (Enhanced LRC parsed by Jellyfin server)
+                    val cuesArray = entry.optJSONArray("Cues")
+                    if (cuesArray != null && cuesArray.length() > 0) {
+                        val cueWords = mutableListOf<com.creed.music.ui.screens.nowplaying.LyricWord>()
+                        for (c in 0 until cuesArray.length()) {
+                            val cue = cuesArray.optJSONObject(c) ?: continue
+                            val posStart = cue.optInt("Position", -1)
+                            val posEnd = cue.optInt("EndPosition", -1)
+                            val cueStartTicks = cue.optLong("Start", -1L)
+                            val cueEndTicks = cue.optLong("End", -1L)
+                            if (posStart < 0 || posEnd <= posStart || posEnd > rawText.length || cueStartTicks < 0L) continue
+
+                            // Include trailing whitespace up to the next cue so words join seamlessly
+                            var sliceEnd = posEnd
+                            while (sliceEnd < rawText.length && rawText[sliceEnd].isWhitespace()) {
+                                sliceEnd++
+                            }
+                            val wordText = rawText.substring(posStart, sliceEnd)
+                            val wStartMs = cueStartTicks / 10_000L
+                            val wEndMs = if (cueEndTicks > cueStartTicks) cueEndTicks / 10_000L else -1L
+                            if (wordText.isNotEmpty()) {
+                                cueWords += com.creed.music.ui.screens.nowplaying.LyricWord(
+                                    startMs = wStartMs,
+                                    text = wordText,
+                                    endMs = wEndMs
+                                )
+                            }
+                        }
+
+                        if (cueWords.isNotEmpty() && cueWords.joinToString("") { it.text } == rawText) {
+                            val lineStart = cueWords.first().startMs
+                            val lineEnd = cueWords.last().endMs.takeIf { it > lineStart } ?: Long.MAX_VALUE
+                            parsed += LyricLine(
+                                startMs = lineStart,
+                                text = rawText,
+                                words = cueWords,
+                                endMs = lineEnd
+                            )
+                            continue
+                        }
+                    }
+
+                    // 2. Fallback: parse inline `<mm:ss.xx>` Enhanced LRC tags if present in Text
                     val (cleanText, words) = parseEnhancedLrcWords(rawText, startMs)
                     if (cleanText.isNotEmpty()) {
+                        val lineStart = words.firstOrNull()?.startMs ?: startMs
+                        val lineEnd = words.lastOrNull()?.endMs?.takeIf { it > lineStart } ?: Long.MAX_VALUE
                         parsed += LyricLine(
-                            startMs = startMs,
+                            startMs = lineStart,
                             text = cleanText,
-                            words = words
+                            words = words,
+                            endMs = lineEnd
                         )
                     }
                 }

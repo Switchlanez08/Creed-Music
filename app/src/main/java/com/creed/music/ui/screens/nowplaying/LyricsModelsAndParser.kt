@@ -69,10 +69,24 @@ fun parseEnhancedLrcWords(rawText: String, baseStartMs: Long, offsetMs: Long = 0
 
     if (rawWords.isEmpty()) return "" to emptyList()
 
-    val normalized = rawWords.map { it.copy(text = it.text.replace(Regex("\\s+"), " ")) }.toMutableList()
-    normalized[0] = normalized[0].copy(text = normalized[0].text.trimStart())
-    normalized[normalized.lastIndex] = normalized[normalized.lastIndex].copy(text = normalized[normalized.lastIndex].text.trimEnd())
-    val filtered = normalized.filter { it.text.isNotEmpty() }.toMutableList()
+    // Fold standalone whitespace cues (e.g. `<00:12.50> `) into the previous word's trailing space
+    val merged = mutableListOf<LyricWord>()
+    for (w in rawWords) {
+        val normText = w.text.replace(Regex("\\s+"), " ")
+        if (normText == " " && merged.isNotEmpty()) {
+            val prev = merged.last()
+            if (!prev.text.endsWith(" ")) {
+                merged[merged.lastIndex] = prev.copy(text = prev.text + " ")
+            }
+        } else if (normText.isNotEmpty()) {
+            merged += w.copy(text = normText)
+        }
+    }
+    if (merged.isEmpty()) return "" to emptyList()
+
+    merged[0] = merged[0].copy(text = merged[0].text.trimStart())
+    merged[merged.lastIndex] = merged[merged.lastIndex].copy(text = merged[merged.lastIndex].text.trimEnd())
+    val filtered = merged.filter { it.text.isNotEmpty() }.toMutableList()
     if (filtered.isEmpty()) return "" to emptyList()
 
     for (i in 0 until filtered.lastIndex) {
@@ -85,7 +99,7 @@ fun parseEnhancedLrcWords(rawText: String, baseStartMs: Long, offsetMs: Long = 0
         filtered[filtered.lastIndex] = filtered.last().copy(endMs = trailingEndMs)
     }
 
-    val cleanText = filtered.joinToString("") { it.text }.trim()
+    val cleanText = filtered.joinToString("") { it.text }
     return cleanText to filtered
 }
 
@@ -108,14 +122,18 @@ fun parseLrc(raw: String): List<LyricLine> {
         if (rawBody.isEmpty()) return@forEach
 
         tags.forEach { m ->
-            val startMs = (matchToMillis(m) + offsetMs).coerceAtLeast(0L)
-            val deltaMs = if (tags.size > 1) startMs - matchToMillis(tags.first()) else 0L
-            val (cleanText, words) = parseEnhancedLrcWords(rawBody, startMs, offsetMs + deltaMs)
+            val lineTagMs = (matchToMillis(m) + offsetMs).coerceAtLeast(0L)
+            val deltaMs = if (tags.size > 1) lineTagMs - matchToMillis(tags.first()) else 0L
+            val (cleanText, words) = parseEnhancedLrcWords(rawBody, lineTagMs, offsetMs + deltaMs)
             if (cleanText.isNotEmpty()) {
+                val effectiveStartMs = words.firstOrNull()?.startMs ?: lineTagMs
+                val effectiveEndMs = words.lastOrNull()?.endMs?.takeIf { it > effectiveStartMs }
+                    ?: Long.MAX_VALUE
                 out += LyricLine(
-                    startMs = startMs,
+                    startMs = effectiveStartMs,
                     text = cleanText,
-                    words = words
+                    words = words,
+                    endMs = effectiveEndMs
                 )
             }
         }
