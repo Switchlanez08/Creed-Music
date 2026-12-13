@@ -4,11 +4,15 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,14 +38,20 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Explore
@@ -50,6 +61,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 
@@ -101,6 +115,18 @@ fun MainScreen() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var libraryPage by remember { mutableStateOf("hub") }
     val detailStack = remember { mutableStateListOf<DetailDestination>() }
+    val visibleNavTabs = AppSettingsManager.visibleNavTabs
+
+    LaunchedEffect(LibrarySyncManager.syncVersion) {
+        val stations = runCatching { JellyfinManager.getRadioStations() }.getOrDefault(emptyList())
+        AppSettingsManager.updateHasRadioStations(context, stations.isNotEmpty())
+    }
+
+    LaunchedEffect(visibleNavTabs) {
+        if (visibleNavTabs.none { it.index == selectedTab }) {
+            selectedTab = visibleNavTabs.firstOrNull()?.index ?: 0
+        }
+    }
     var showNowPlaying by remember { mutableStateOf(false) }
     AnimatedCoverManager.isNowPlayingOpen = showNowPlaying
 
@@ -185,57 +211,28 @@ fun MainScreen() {
                                 horizontalArrangement = Arrangement.SpaceEvenly,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                FloatingNavTab(
-                                    iconKey = "nav_home",
-                                    fallbackVector = Icons.Filled.Home,
-                                    label = "Home",
-                                    selected = selectedTab == 0,
-                                    onClick = {
-                                        selectedTab = 0
-                                        detailStack.clear()
+                                visibleNavTabs.forEach { tab ->
+                                    val fallbackVector = when (tab) {
+                                        MainNavTab.HOME -> Icons.Filled.Home
+                                        MainNavTab.NEW -> Icons.Filled.Explore
+                                        MainNavTab.RADIO -> Icons.Filled.Radio
+                                        MainNavTab.LIBRARY -> Icons.Filled.Album
+                                        MainNavTab.SEARCH -> Icons.Filled.Search
                                     }
-                                )
-                                FloatingNavTab(
-                                    iconKey = "nav_new",
-                                    fallbackVector = Icons.Filled.Explore,
-                                    label = "New",
-                                    selected = selectedTab == 1,
-                                    onClick = {
-                                        selectedTab = 1
-                                        detailStack.clear()
-                                    }
-                                )
-                                FloatingNavTab(
-                                    iconKey = "nav_radio",
-                                    fallbackVector = Icons.Filled.Radio,
-                                    label = "Radio",
-                                    selected = selectedTab == 2,
-                                    onClick = {
-                                        selectedTab = 2
-                                        detailStack.clear()
-                                    }
-                                )
-                                FloatingNavTab(
-                                    iconKey = "nav_library",
-                                    fallbackVector = Icons.Filled.Album,
-                                    label = "Library",
-                                    selected = selectedTab == 3,
-                                    onClick = {
-                                        selectedTab = 3
-                                        libraryPage = "hub"
-                                        detailStack.clear()
-                                    }
-                                )
-                                FloatingNavTab(
-                                    iconKey = "nav_search",
-                                    fallbackVector = Icons.Filled.Search,
-                                    label = "Search",
-                                    selected = selectedTab == 4,
-                                    onClick = {
-                                        selectedTab = 4
-                                        detailStack.clear()
-                                    }
-                                )
+                                    FloatingNavTab(
+                                        iconKey = tab.iconKey,
+                                        fallbackVector = fallbackVector,
+                                        label = tab.label,
+                                        selected = selectedTab == tab.index,
+                                        onClick = {
+                                            selectedTab = tab.index
+                                            if (tab == MainNavTab.LIBRARY) {
+                                                libraryPage = "hub"
+                                            }
+                                            detailStack.clear()
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -732,11 +729,21 @@ fun CompactNowPlayingBar(
     val colors = AppTheme.colors
     val track = PlayerManager.currentTrack
     val isPlaying = PlayerManager.isPlaying
+    val swipeEnabled = AppSettingsManager.miniPlayerSwipeEnabled
+    val hideNext = AppSettingsManager.miniPlayerHideNextButton
+    val hidePrev = AppSettingsManager.miniPlayerHidePreviousButton
+
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val dragOffsetX = remember { Animatable(0f) }
+    val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
+            .offset { IntOffset(dragOffsetX.value.roundToInt(), 0) }
             .height(56.dp)
             .shadow(elevation = 10.dp, shape = CircleShape)
             .clip(CircleShape)
@@ -745,6 +752,42 @@ fun CompactNowPlayingBar(
                 width = 1.dp,
                 color = colors.border,
                 shape = CircleShape
+            )
+            .then(
+                if (swipeEnabled) {
+                    Modifier.pointerInput(Unit) {
+                        var totalDrag = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { totalDrag = 0f },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                totalDrag += dragAmount
+                                scope.launch {
+                                    dragOffsetX.snapTo((totalDrag * 0.45f).coerceIn(-120f, 120f))
+                                }
+                            },
+                            onDragEnd = {
+                                if (totalDrag <= -swipeThresholdPx) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    PlayerManager.skipNext()
+                                } else if (totalDrag >= swipeThresholdPx) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    PlayerManager.skipPrevious()
+                                }
+                                scope.launch {
+                                    dragOffsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                                }
+                            },
+                            onDragCancel = {
+                                scope.launch {
+                                    dragOffsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                                }
+                            }
+                        )
+                    }
+                } else {
+                    Modifier
+                }
             )
             .clickable { onBarClick() }
             .padding(start = 10.dp, end = 8.dp)
@@ -785,6 +828,20 @@ fun CompactNowPlayingBar(
                 overflow = TextOverflow.Ellipsis
             )
         }
+        if (!hidePrev) {
+            IconButton(
+                onClick = { PlayerManager.skipPrevious() },
+                modifier = Modifier.size(45.dp)
+            ) {
+                PackableIcon(
+                    iconKey = "playback_prev",
+                    contentDescription = "Previous Track",
+                    tint = colors.ink,
+                    fallbackVector = Icons.Filled.SkipPrevious,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
         IconButton(
             onClick = { PlayerManager.togglePlayPause() },
             modifier = Modifier.size(45.dp)
@@ -797,17 +854,19 @@ fun CompactNowPlayingBar(
                 modifier = Modifier.size(28.dp)
             )
         }
-        IconButton(
-            onClick = { PlayerManager.skipNext() },
-            modifier = Modifier.size(45.dp)
-        ) {
-            PackableIcon(
-                iconKey = "playback_next",
-                contentDescription = "Next Track",
-                tint = colors.ink,
-                fallbackVector = Icons.Filled.SkipNext,
-                modifier = Modifier.size(28.dp)
-            )
+        if (!hideNext) {
+            IconButton(
+                onClick = { PlayerManager.skipNext() },
+                modifier = Modifier.size(45.dp)
+            ) {
+                PackableIcon(
+                    iconKey = "playback_next",
+                    contentDescription = "Next Track",
+                    tint = colors.ink,
+                    fallbackVector = Icons.Filled.SkipNext,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
     }
 }

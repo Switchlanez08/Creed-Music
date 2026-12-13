@@ -8,10 +8,15 @@ import android.net.NetworkCapabilities
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.runtime.key
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,9 +47,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -112,6 +124,13 @@ enum class ThemeMode(val title: String) {
     LIGHT("Light")
 }
 
+enum class MainNavTab(val index: Int, val label: String, val iconKey: String, val canHide: Boolean) {
+    HOME(0, "Home", "nav_home", canHide = false),
+    NEW(1, "New", "nav_new", canHide = true),
+    RADIO(2, "Radio", "nav_radio", canHide = true),
+    LIBRARY(3, "Library", "nav_library", canHide = true),
+    SEARCH(4, "Search", "nav_search", canHide = true)
+}
 
 private enum class SettingsSubPage {
     MAIN,
@@ -125,7 +144,8 @@ private enum class SettingsSubPage {
     MOBILE_DATA,
     PLAYBACK_CACHE,
     THEME,
-    MOTION
+    MOTION,
+    INTERFACE
 }
 
 object AppSettingsManager {
@@ -147,6 +167,13 @@ object AppSettingsManager {
     private const val KEY_ARTIST_LOGOS = "display_artist_logos"
     private const val KEY_ANIMATED_ART = "display_animated_art"
     private const val KEY_REDUCE_NP_MOTION = "display_reduce_np_motion"
+    private const val KEY_MINI_PLAYER_SWIPE = "interface_mini_player_swipe"
+    private const val KEY_MINI_PLAYER_HIDE_NEXT = "interface_mini_player_hide_next"
+    private const val KEY_MINI_PLAYER_HIDE_PREV = "interface_mini_player_hide_prev"
+    private const val KEY_NAV_TAB_ORDER = "interface_nav_tab_order"
+    private const val KEY_NAV_HIDDEN_TABS = "interface_nav_hidden_tabs"
+    private const val KEY_RADIO_TAB_MANUALLY_SET = "interface_radio_tab_manually_set"
+    private const val KEY_HAS_RADIO_STATIONS = "interface_has_radio_stations"
 
     var themeMode by mutableStateOf(ThemeMode.SYSTEM)
         private set
@@ -158,6 +185,31 @@ object AppSettingsManager {
         private set
     var reduceNowPlayingMotion by mutableStateOf(false)
         private set
+    var miniPlayerSwipeEnabled by mutableStateOf(true)
+        private set
+    var miniPlayerHideNextButton by mutableStateOf(false)
+        private set
+    var miniPlayerHidePreviousButton by mutableStateOf(true)
+        private set
+    var navTabOrder by mutableStateOf(MainNavTab.entries.toList())
+        private set
+    var hiddenNavTabs by mutableStateOf<Set<MainNavTab>>(emptySet())
+        private set
+    var radioTabManuallyConfigured by mutableStateOf(false)
+        private set
+    var hasRadioStations by mutableStateOf(false)
+        private set
+
+    fun isNavTabVisible(tab: MainNavTab): Boolean {
+        if (!tab.canHide) return true
+        if (tab == MainNavTab.RADIO && !radioTabManuallyConfigured) {
+            return hasRadioStations
+        }
+        return tab !in hiddenNavTabs
+    }
+
+    val visibleNavTabs: List<MainNavTab>
+        get() = navTabOrder.filter { isNavTabVisible(it) }
     var mobileDataDownloadsEnabled by mutableStateOf(true)
         private set
     var playbackCacheMb by mutableIntStateOf(200)
@@ -202,6 +254,24 @@ object AppSettingsManager {
         animatedArtEnabled = prefs.getBoolean(KEY_ANIMATED_ART, true)
 
         reduceNowPlayingMotion = prefs.getBoolean(KEY_REDUCE_NP_MOTION, false)
+        miniPlayerSwipeEnabled = prefs.getBoolean(KEY_MINI_PLAYER_SWIPE, true)
+        miniPlayerHideNextButton = prefs.getBoolean(KEY_MINI_PLAYER_HIDE_NEXT, false)
+        miniPlayerHidePreviousButton = prefs.getBoolean(KEY_MINI_PLAYER_HIDE_PREV, true)
+
+        val savedOrder = prefs.getString(KEY_NAV_TAB_ORDER, null)
+            ?.split(",")
+            ?.mapNotNull { name -> runCatching { MainNavTab.valueOf(name) }.getOrNull() }
+            .orEmpty()
+        val missingTabs = MainNavTab.entries.filter { it !in savedOrder }
+        navTabOrder = (savedOrder + missingTabs).distinct()
+
+        hiddenNavTabs = prefs.getStringSet(KEY_NAV_HIDDEN_TABS, emptySet())
+            .orEmpty()
+            .mapNotNull { name -> runCatching { MainNavTab.valueOf(name) }.getOrNull() }
+            .filter { it.canHide }
+            .toSet()
+        radioTabManuallyConfigured = prefs.getBoolean(KEY_RADIO_TAB_MANUALLY_SET, false)
+        hasRadioStations = prefs.getBoolean(KEY_HAS_RADIO_STATIONS, false)
 
         mobileDataDownloadsEnabled = prefs.getBoolean(KEY_MOBILE_DATA_DOWNLOADS, true)
 
@@ -318,6 +388,62 @@ object AppSettingsManager {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit { putBoolean(KEY_REDUCE_NP_MOTION, enabled) }
     }
+    fun updateMiniPlayerSwipeEnabled(context: Context, enabled: Boolean) {
+        miniPlayerSwipeEnabled = enabled
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putBoolean(KEY_MINI_PLAYER_SWIPE, enabled) }
+    }
+    fun updateMiniPlayerHideNextButton(context: Context, hide: Boolean) {
+        miniPlayerHideNextButton = hide
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putBoolean(KEY_MINI_PLAYER_HIDE_NEXT, hide) }
+    }
+    fun updateMiniPlayerHidePreviousButton(context: Context, hide: Boolean) {
+        miniPlayerHidePreviousButton = hide
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putBoolean(KEY_MINI_PLAYER_HIDE_PREV, hide) }
+    }
+    fun setNavTabVisible(context: Context, tab: MainNavTab, visible: Boolean) {
+        if (!tab.canHide) return
+        val updated = if (visible) hiddenNavTabs - tab else hiddenNavTabs + tab
+        hiddenNavTabs = updated
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit {
+            putStringSet(KEY_NAV_HIDDEN_TABS, updated.map { it.name }.toSet())
+            if (tab == MainNavTab.RADIO) {
+                radioTabManuallyConfigured = true
+                putBoolean(KEY_RADIO_TAB_MANUALLY_SET, true)
+            }
+        }
+    }
+    fun updateHasRadioStations(context: Context, hasStations: Boolean) {
+        if (hasRadioStations == hasStations) return
+        hasRadioStations = hasStations
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putBoolean(KEY_HAS_RADIO_STATIONS, hasStations) }
+    }
+    fun moveNavTab(context: Context, fromIndex: Int, toIndex: Int) {
+        if (fromIndex !in navTabOrder.indices || toIndex !in navTabOrder.indices || fromIndex == toIndex) return
+        val mutable = navTabOrder.toMutableList()
+        val item = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, item)
+        navTabOrder = mutable
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putString(KEY_NAV_TAB_ORDER, mutable.joinToString(",") { it.name }) }
+    }
+    fun resetNavTabs(context: Context) {
+        val defaults = MainNavTab.entries.toList()
+        navTabOrder = defaults
+        hiddenNavTabs = emptySet()
+        radioTabManuallyConfigured = false
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit {
+                remove(KEY_NAV_TAB_ORDER)
+                remove(KEY_NAV_HIDDEN_TABS)
+                remove(KEY_RADIO_TAB_MANUALLY_SET)
+            }
+    }
+
     fun updateUseSdCardStorage(context: Context, useSdCard: Boolean) {
         useSdCardStorage = useSdCard
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -426,7 +552,8 @@ fun SettingsScreen(
             SettingsSubPage.MOBILE_DATA,
             SettingsSubPage.PLAYBACK_CACHE,
             SettingsSubPage.THEME,
-            SettingsSubPage.MOTION -> subPage = SettingsSubPage.MAIN
+            SettingsSubPage.MOTION,
+            SettingsSubPage.INTERFACE -> subPage = SettingsSubPage.MAIN
             SettingsSubPage.MOBILE_STREAMING,
             SettingsSubPage.WIFI_STREAMING,
             SettingsSubPage.DOWNLOAD_QUALITY -> subPage = SettingsSubPage.AUDIO_QUALITY
@@ -461,6 +588,10 @@ fun SettingsScreen(
         }
         SettingsSubPage.MOTION -> {
             MotionSubScreen(onBackClick = handleBack)
+            return
+        }
+        SettingsSubPage.INTERFACE -> {
+            InterfaceSubScreen(onBackClick = handleBack)
             return
         }
         SettingsSubPage.MOBILE_DATA -> {
@@ -701,6 +832,13 @@ fun SettingsScreen(
                         subtitle = AppSettingsManager.themeMode.title,
                         showChevron = false,
                         onClick = { subPage = SettingsSubPage.THEME }
+                    )
+                    SettingsRowDivider()
+                    SettingsNavRow(
+                        title = "Interface",
+                        subtitle = "Customize navigation, mini player gestures, and layout.",
+                        showChevron = false,
+                        onClick = { subPage = SettingsSubPage.INTERFACE }
                     )
                     SettingsRowDivider()
                     SettingsToggleRow(
@@ -2347,7 +2485,7 @@ private fun SettingsNavRow(
             .padding(horizontal = 18.dp, vertical = 15.dp)
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(
+        Text(
                 text = title,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Medium,
@@ -2398,7 +2536,9 @@ private fun SettingsToggleRow(
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
-            Text(
+
+
+        Text(
                 text = title,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Medium,
@@ -2648,4 +2788,262 @@ private fun MotionSubScreen(onBackClick: () -> Unit) {
         }
     }
 }
+/* ───────────────────────── Interface Subpage ───────────────────────── */
+@Composable
+private fun InterfaceSubScreen(onBackClick: () -> Unit) {
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ScreenBg)
+            .statusBarsPadding()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            IconButton(
+                onClick = onBackClick,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(38.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = InkColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Text(
+                text = "Interface",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = InkColor,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 170.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item(key = "interface_mini_player") {
+                SettingsSection(header = "MINI PLAYER") {
+                    SettingsToggleRow(
+                        title = "Swipe to Skip Tracks",
+                        subtitle = "Swipe left or right on the mini player to change tracks.",
+                        checked = AppSettingsManager.miniPlayerSwipeEnabled,
+                        onCheckedChange = { AppSettingsManager.updateMiniPlayerSwipeEnabled(context, it) }
+                    )
+                    SettingsRowDivider()
+                    SettingsToggleRow(
+                        title = "Hide Next Button",
+                        subtitle = "Remove the skip next button from the mini player.",
+                        checked = AppSettingsManager.miniPlayerHideNextButton,
+                        onCheckedChange = { AppSettingsManager.updateMiniPlayerHideNextButton(context, it) }
+                    )
+                    SettingsRowDivider()
+                    SettingsToggleRow(
+                        title = "Hide Previous Button",
+                        subtitle = "Remove the previous track button from the mini player.",
+                        checked = AppSettingsManager.miniPlayerHidePreviousButton,
+                        onCheckedChange = { AppSettingsManager.updateMiniPlayerHidePreviousButton(context, it) }
+                    )
+                }
+            }
+            item(key = "interface_nav_bar") {
+                val orderedTabs = AppSettingsManager.navTabOrder
+                val hiddenTabs = AppSettingsManager.hiddenNavTabs
+                val haptics = LocalHapticFeedback.current
+                val scope = rememberCoroutineScope()
+                val density = LocalDensity.current
+                val dividerHeightPx = with(density) { 0.7.dp.toPx() }
+                var rowHeightPx by remember { mutableFloatStateOf(with(density) { 58.dp.toPx() }) }
+                val slotPitchPx = rowHeightPx + dividerHeightPx
+                var draggedTab by remember { mutableStateOf<MainNavTab?>(null) }
+                var draggedFromIndex by remember { mutableIntStateOf(-1) }
+                var targetIndex by remember { mutableIntStateOf(-1) }
+                val dragOffsetY = remember { Animatable(0f) }
 
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsSection(header = "NAVIGATION BAR") {
+                        orderedTabs.forEachIndexed { index, tab ->
+                            key(tab) {
+                                if (index > 0) SettingsRowDivider()
+                                val isVisible = AppSettingsManager.isNavTabVisible(tab)
+                                val isDragging = draggedTab == tab
+
+                                val shiftSlots = when {
+                                    draggedTab == null || isDragging -> 0
+                                    draggedFromIndex < targetIndex && index in (draggedFromIndex + 1)..targetIndex -> -1
+                                    draggedFromIndex > targetIndex && index in targetIndex until draggedFromIndex -> 1
+                                    else -> 0
+                                }
+
+                                val animatedShiftY by animateFloatAsState(
+                                    targetValue = if (draggedTab != null) shiftSlots * slotPitchPx else 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    ),
+                                    label = "nav_tab_shift"
+                                )
+
+                                val animatedElevationScale by animateFloatAsState(
+                                    targetValue = if (isDragging) 1.02f else 1f,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                    label = "nav_tab_scale"
+                                )
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onSizeChanged { size ->
+                                            if (size.height > 0) {
+                                                rowHeightPx = size.height.toFloat()
+                                            }
+                                        }
+                                        .zIndex(if (isDragging) 2f else 0f)
+                                        .graphicsLayer {
+                                            translationY = when {
+                                                isDragging -> dragOffsetY.value
+                                                draggedTab != null -> animatedShiftY
+                                                else -> 0f
+                                            }
+                                            scaleX = animatedElevationScale
+                                            scaleY = animatedElevationScale
+                                        }
+                                        .padding(start = 14.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .pointerInput(tab) {
+                                                detectVerticalDragGestures(
+                                                    onDragStart = {
+                                                        val startIdx = AppSettingsManager.navTabOrder.indexOf(tab)
+                                                        if (startIdx != -1) {
+                                                            scope.launch { dragOffsetY.snapTo(0f) }
+                                                            draggedFromIndex = startIdx
+                                                            targetIndex = startIdx
+                                                            draggedTab = tab
+                                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        }
+                                                    },
+                                                    onVerticalDrag = { change, dragAmount ->
+                                                        change.consume()
+                                                        if (draggedTab == tab) {
+                                                            val maxDown = (AppSettingsManager.navTabOrder.lastIndex - draggedFromIndex) * slotPitchPx
+                                                            val maxUp = -draggedFromIndex * slotPitchPx
+                                                            val nextY = (dragOffsetY.value + dragAmount).coerceIn(maxUp, maxDown)
+                                                            scope.launch { dragOffsetY.snapTo(nextY) }
+
+                                                            val deltaSlots = (nextY / slotPitchPx).roundToInt()
+                                                            val nextTarget = (draggedFromIndex + deltaSlots)
+                                                                .coerceIn(0, AppSettingsManager.navTabOrder.lastIndex)
+                                                            if (nextTarget != targetIndex) {
+                                                                targetIndex = nextTarget
+                                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            }
+                                                        }
+                                                    },
+                                                    onDragEnd = {
+                                                        val from = draggedFromIndex
+                                                        val to = targetIndex
+                                                        val currentDragY = dragOffsetY.value
+                                                        val residualOffset = currentDragY - ((to - from) * slotPitchPx)
+                                                        if (from != -1 && to != -1 && from != to) {
+                                                            AppSettingsManager.moveNavTab(context, from, to)
+                                                        }
+                                                        draggedFromIndex = -1
+                                                        targetIndex = -1
+                                                        scope.launch {
+                                                            dragOffsetY.snapTo(residualOffset)
+                                                            dragOffsetY.animateTo(
+                                                                targetValue = 0f,
+                                                                animationSpec = spring(
+                                                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                                                    stiffness = Spring.StiffnessMedium
+                                                                )
+                                                            )
+                                                            draggedTab = null
+                                                        }
+                                                    },
+                                                    onDragCancel = {
+                                                        draggedFromIndex = -1
+                                                        targetIndex = -1
+                                                        scope.launch {
+                                                            dragOffsetY.animateTo(0f)
+                                                            draggedTab = null
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                    ) {
+                                    Icon(
+                                            imageVector = Icons.Filled.DragHandle,
+                                            contentDescription = "Reorder ${tab.label}",
+                                            tint = if (isDragging) InkColor else SubInkColor,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = tab.label,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (isVisible) InkColor else AppTheme.colors.faintInk,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Switch(
+                                        checked = isVisible,
+                                        enabled = tab.canHide,
+                                        onCheckedChange = { AppSettingsManager.setNavTabVisible(context, tab, it) },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = AppTheme.colors.onAccent,
+                                            checkedTrackColor = AccentBlue,
+                                            uncheckedThumbColor = InkColor,
+                                            uncheckedTrackColor = AppTheme.colors.pillFill,
+                                            uncheckedBorderColor = Color.Transparent,
+                                            disabledCheckedThumbColor = AppTheme.colors.onAccent,
+                                            disabledCheckedTrackColor = AppTheme.colors.faintInk,
+                                            disabledUncheckedThumbColor = AppTheme.colors.faintInk,
+                                            disabledUncheckedTrackColor = AppTheme.colors.pillFill,
+                                            disabledUncheckedBorderColor = Color.Transparent
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        SettingsRowDivider()
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { AppSettingsManager.resetNavTabs(context) }
+                                .padding(horizontal = 18.dp, vertical = 14.dp)
+                        ) {
+                            Text(
+                                text = "Reset Navigation Bar",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = AccentBlue
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Drag handles to reorder or toggle switches to show and hide tabs. Home is always visible.",
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = SubInkColor,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+    }
+}
