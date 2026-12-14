@@ -1,5 +1,6 @@
 package com.creed.music
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,7 +39,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.creed.music.ui.theme.AppTheme
+import com.creed.music.ui.theme.LocalAppColors
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -75,10 +80,10 @@ fun ArtistDetailScreen(
 ) {
     var detail by remember { mutableStateOf<JellyfinArtistDetail?>(null) }
     val colors = rememberDetailAdaptiveColors(detail?.heroImageUrl)
-    androidx.compose.runtime.SideEffect {
+    SideEffect {
         ActiveScreenTheme.activeTopUrl = detail?.heroImageUrl
     }
-    androidx.compose.runtime.DisposableEffect(Unit) {
+    DisposableEffect(Unit) {
         onDispose {
             if (ActiveScreenTheme.activeTopUrl == detail?.heroImageUrl) {
                 ActiveScreenTheme.activeTopUrl = null
@@ -118,10 +123,10 @@ fun ArtistDetailScreen(
                 } else {
                     isFavorite = !newState
                     detail = detail?.copy(isFavorite = !newState)
-                    android.widget.Toast.makeText(
+                    Toast.makeText(
                         context,
                         "Could not update favourite on server",
-                        android.widget.Toast.LENGTH_SHORT
+                        Toast.LENGTH_SHORT
                     ).show()
                 }
             }
@@ -241,8 +246,8 @@ fun ArtistDetailScreen(
         )
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(
-        com.creed.music.ui.theme.LocalAppColors provides colors
+    CompositionLocalProvider(
+        LocalAppColors provides colors
     ) {
         Box(
             modifier = Modifier

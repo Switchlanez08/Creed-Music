@@ -1,4 +1,4 @@
-package com.creed.music
+package com.creed.music.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -71,6 +71,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.creed.music.AlbumDetailScreen
+import com.creed.music.ArtistDetailScreen
+import com.creed.music.GenreDetailScreen
+import com.creed.music.PlaylistDetailScreen
 import com.creed.music.ui.screens.nowplaying.NowPlayingScreen
 import com.creed.music.ui.theme.AppTheme
 import org.jellyfin.sdk.model.UUID
@@ -79,7 +83,7 @@ import kotlin.time.Duration.Companion.milliseconds
 sealed class DetailDestination {
     data class Album(val album: SelectedAlbum, val downloadedOnly: Boolean = false) : DetailDestination()
     data class Artist(val artist: SelectedArtist, val downloadedOnly: Boolean = false) : DetailDestination()
-    data class Playlist(val playlist: JellyfinPlaylist, val downloadedOnly: Boolean = false) : DetailDestination()
+    data class Playlist(val playlist: com.creed.music.JellyfinPlaylist, val downloadedOnly: Boolean = false) : DetailDestination()
     data class Genre(val genreName: String) : DetailDestination()
     data class Settings(val startOnAudioQuality: Boolean = false) : DetailDestination()
     data object Account : DetailDestination()
@@ -91,35 +95,35 @@ fun MainScreen() {
     val colors = AppTheme.colors
 
     LaunchedEffect(Unit) {
-        AppSettingsManager.init(context)
-        CustomIconPackManager.init(context)
-        PlayerManager.init(context)
-        DownloadManager.init(context)
-        LibrarySyncManager.init(context)
+        com.creed.music.AppSettingsManager.init(context)
+        com.creed.music.CustomIconPackManager.init(context)
+        com.creed.music.PlayerManager.init(context)
+        com.creed.music.DownloadManager.init(context)
+        com.creed.music.LibrarySyncManager.init(context)
 
         val prefs = context.getSharedPreferences("creed_sync_prefs", android.content.Context.MODE_PRIVATE)
         val hasCompletedInitialSync = prefs.getBoolean("initial_full_sync_done", false)
         val isLocalDbEmpty = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            LibrarySyncManager.isReady() && LibrarySyncManager.dao().getAllAlbumsOnce().isEmpty()
+            com.creed.music.LibrarySyncManager.isReady() && com.creed.music.LibrarySyncManager.dao().getAllAlbumsOnce().isEmpty()
         }
 
         if (!hasCompletedInitialSync || isLocalDbEmpty) {
-            LibrarySyncManager.syncAllCaches()
+            com.creed.music.LibrarySyncManager.syncAllCaches()
             prefs.edit().putBoolean("initial_full_sync_done", true).apply()
         } else {
             kotlinx.coroutines.delay(1500.milliseconds)
-            LibrarySyncManager.syncSmartStartup()
+            com.creed.music.LibrarySyncManager.syncSmartStartup()
         }
     }
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var libraryPage by remember { mutableStateOf("hub") }
     val detailStack = remember { mutableStateListOf<DetailDestination>() }
-    val visibleNavTabs = AppSettingsManager.visibleNavTabs
+    val visibleNavTabs = com.creed.music.AppSettingsManager.visibleNavTabs
 
-    LaunchedEffect(LibrarySyncManager.syncVersion) {
-        val stations = runCatching { JellyfinManager.getRadioStations() }.getOrDefault(emptyList())
-        AppSettingsManager.updateHasRadioStations(context, stations.isNotEmpty())
+    LaunchedEffect(com.creed.music.LibrarySyncManager.syncVersion) {
+        val stations = runCatching { com.creed.music.JellyfinManager.getRadioStations() }.getOrDefault(emptyList())
+        com.creed.music.AppSettingsManager.updateHasRadioStations(context, stations.isNotEmpty())
     }
 
     LaunchedEffect(visibleNavTabs) {
@@ -128,10 +132,10 @@ fun MainScreen() {
         }
     }
     var showNowPlaying by remember { mutableStateOf(false) }
-    AnimatedCoverManager.isNowPlayingOpen = showNowPlaying
+    com.creed.music.AnimatedCoverManager.isNowPlayingOpen = showNowPlaying
 
     val topDestination = detailStack.lastOrNull()
-    val isAdaptiveScreenOnTop = AppSettingsManager.adaptiveBackgroundEnabled &&
+    val isAdaptiveScreenOnTop = com.creed.music.AppSettingsManager.adaptiveBackgroundEnabled &&
             (topDestination is DetailDestination.Album ||
                     topDestination is DetailDestination.Artist ||
                     topDestination is DetailDestination.Playlist)
@@ -139,12 +143,12 @@ fun MainScreen() {
     val topImageUrl = when (topDestination) {
         is DetailDestination.Album -> topDestination.album.imageUrl
         is DetailDestination.Playlist -> topDestination.playlist.imageUrl
-        is DetailDestination.Artist -> ActiveScreenTheme.activeTopUrl
+        is DetailDestination.Artist -> com.creed.music.ActiveScreenTheme.activeTopUrl
         else -> null
     }
 
     val chromeColors = if (isAdaptiveScreenOnTop && topImageUrl != null) {
-        ActiveScreenTheme.colorsByUrl[topImageUrl] ?: colors
+        com.creed.music.ActiveScreenTheme.colorsByUrl[topImageUrl] ?: colors
     } else {
         colors
     }
@@ -213,11 +217,11 @@ fun MainScreen() {
                             ) {
                                 visibleNavTabs.forEach { tab ->
                                     val fallbackVector = when (tab) {
-                                        MainNavTab.HOME -> Icons.Filled.Home
-                                        MainNavTab.NEW -> Icons.Filled.Explore
-                                        MainNavTab.RADIO -> Icons.Filled.Radio
-                                        MainNavTab.LIBRARY -> Icons.Filled.Album
-                                        MainNavTab.SEARCH -> Icons.Filled.Search
+                                        com.creed.music.MainNavTab.HOME -> Icons.Filled.Home
+                                        com.creed.music.MainNavTab.NEW -> Icons.Filled.Explore
+                                        com.creed.music.MainNavTab.RADIO -> Icons.Filled.Radio
+                                        com.creed.music.MainNavTab.LIBRARY -> Icons.Filled.Album
+                                        com.creed.music.MainNavTab.SEARCH -> Icons.Filled.Search
                                     }
                                     FloatingNavTab(
                                         iconKey = tab.iconKey,
@@ -226,7 +230,7 @@ fun MainScreen() {
                                         selected = selectedTab == tab.index,
                                         onClick = {
                                             selectedTab = tab.index
-                                            if (tab == MainNavTab.LIBRARY) {
+                                            if (tab == com.creed.music.MainNavTab.LIBRARY) {
                                                 libraryPage = "hub"
                                             }
                                             detailStack.clear()
@@ -251,7 +255,7 @@ fun MainScreen() {
                         .then(if (selectedTab !in listOf(0, 1, 3)) Modifier.statusBarsPadding() else Modifier)
                 ) {
                     when (selectedTab) {
-                        0 -> HomeScreen(
+                        0 -> com.creed.music.HomeScreen(
                             onPlaylistClick = { playlist ->
                                 detailStack.add(DetailDestination.Playlist(playlist))
                             },
@@ -277,7 +281,7 @@ fun MainScreen() {
                                 detailStack.add(DetailDestination.Account)
                             }
                         )
-                        1 -> NewScreen(
+                        1 -> com.creed.music.NewScreen(
                             onAlbumClick = { album ->
                                 detailStack.add(
                                     DetailDestination.Album(
@@ -294,10 +298,10 @@ fun MainScreen() {
                                 detailStack.add(DetailDestination.Playlist(playlist))
                             }
                         )
-                        2 -> RadioScreen()
+                        2 -> com.creed.music.RadioScreen()
                         3 -> {
                             Box(modifier = Modifier.fillMaxSize()) {
-                                LibraryHubScreen(
+                                com.creed.music.LibraryHubScreen(
                                     onPlaylistsClick = { libraryPage = "playlists" },
                                     onArtistsClick = { libraryPage = "artists" },
                                     onAlbumsClick = { libraryPage = "albums" },
@@ -324,13 +328,17 @@ fun MainScreen() {
                                             .background(colors.background)
                                     ) {
                                         when (libraryPage) {
-                                            "playlists" -> PlaylistScreen(
+                                            "playlists" -> com.creed.music.PlaylistScreen(
                                                 onBackClick = { libraryPage = "hub" },
                                                 onPlaylistClick = { playlist ->
-                                                    detailStack.add(DetailDestination.Playlist(playlist))
+                                                    detailStack.add(
+                                                        DetailDestination.Playlist(
+                                                            playlist
+                                                        )
+                                                    )
                                                 }
                                             )
-                                            "artists" -> ArtistScreen(
+                                            "artists" -> com.creed.music.ArtistScreen(
                                                 onBackClick = { libraryPage = "hub" },
                                                 onArtistClick = { artist ->
                                                     detailStack.add(
@@ -343,7 +351,7 @@ fun MainScreen() {
                                                     )
                                                 }
                                             )
-                                            "albums" -> AlbumScreen(
+                                            "albums" -> com.creed.music.AlbumScreen(
                                                 onBackClick = { libraryPage = "hub" },
                                                 onAlbumClick = { album ->
                                                     detailStack.add(
@@ -358,16 +366,24 @@ fun MainScreen() {
                                                     )
                                                 }
                                             )
-                                            "songs" -> SongScreen(onBackClick = { libraryPage = "hub" })
-                                            "music_videos" -> MusicVideoScreen(onBackClick = {
-                                                libraryPage = "hub"
-                                            })
-                                            "downloaded" -> DownloadedScreen(
+                                            "songs" -> com.creed.music.SongScreen(
+                                                onBackClick = { libraryPage = "hub" })
+                                            "music_videos" -> com.creed.music.MusicVideoScreen(
+                                                onBackClick = {
+                                                    libraryPage = "hub"
+                                                })
+                                            "downloaded" -> com.creed.music.DownloadedScreen(
                                                 onBackClick = { libraryPage = "hub" },
-                                                onPlaylistsClick = { libraryPage = "downloaded_playlists" },
-                                                onAlbumsClick = { libraryPage = "downloaded_albums" },
+                                                onPlaylistsClick = {
+                                                    libraryPage = "downloaded_playlists"
+                                                },
+                                                onAlbumsClick = {
+                                                    libraryPage = "downloaded_albums"
+                                                },
                                                 onSongsClick = { libraryPage = "downloaded_songs" },
-                                                onMusicVideosClick = { libraryPage = "downloaded_music_videos" },
+                                                onMusicVideosClick = {
+                                                    libraryPage = "downloaded_music_videos"
+                                                },
                                                 onAlbumClick = { album ->
                                                     detailStack.add(
                                                         DetailDestination.Album(
@@ -381,14 +397,18 @@ fun MainScreen() {
                                                     )
                                                 }
                                             )
-                                            "downloaded_playlists" -> PlaylistScreen(
+                                            "downloaded_playlists" -> com.creed.music.PlaylistScreen(
                                                 onBackClick = { libraryPage = "downloaded" },
                                                 onPlaylistClick = { playlist ->
-                                                    detailStack.add(DetailDestination.Playlist(playlist))
+                                                    detailStack.add(
+                                                        DetailDestination.Playlist(
+                                                            playlist
+                                                        )
+                                                    )
                                                 },
                                                 downloadedOnly = true
                                             )
-                                            "downloaded_artists" -> ArtistScreen(
+                                            "downloaded_artists" -> com.creed.music.ArtistScreen(
                                                 onBackClick = { libraryPage = "downloaded" },
                                                 onArtistClick = { artist ->
                                                     detailStack.add(
@@ -402,7 +422,7 @@ fun MainScreen() {
                                                 },
                                                 downloadedOnly = true
                                             )
-                                            "downloaded_albums" -> AlbumScreen(
+                                            "downloaded_albums" -> com.creed.music.AlbumScreen(
                                                 onBackClick = { libraryPage = "downloaded" },
                                                 onAlbumClick = { album ->
                                                     detailStack.add(
@@ -418,11 +438,11 @@ fun MainScreen() {
                                                 },
                                                 downloadedOnly = true
                                             )
-                                            "downloaded_songs" -> SongScreen(
+                                            "downloaded_songs" -> com.creed.music.SongScreen(
                                                 onBackClick = { libraryPage = "downloaded" },
                                                 downloadedOnly = true
                                             )
-                                            "downloaded_music_videos" -> MusicVideoScreen(
+                                            "downloaded_music_videos" -> com.creed.music.MusicVideoScreen(
                                                 onBackClick = { libraryPage = "downloaded" },
                                                 downloadedOnly = true
                                             )
@@ -431,7 +451,7 @@ fun MainScreen() {
                                 }
                             }
                         }
-                        4 -> SearchScreen(
+                        4 -> com.creed.music.SearchScreen(
                             onAlbumClick = { album ->
                                 detailStack.add(
                                     DetailDestination.Album(
@@ -458,7 +478,7 @@ fun MainScreen() {
                                 detailStack.add(DetailDestination.Genre(genreName))
                             }
                         )
-                        else -> HomeScreen(
+                        else -> com.creed.music.HomeScreen(
                             onPlaylistClick = { playlist ->
                                 detailStack.add(DetailDestination.Playlist(playlist))
                             },
@@ -603,7 +623,7 @@ fun MainScreen() {
                             }
                         }
                         is DetailDestination.Settings -> {
-                            SettingsScreen(
+                            com.creed.music.SettingsScreen(
                                 startOnAudioQuality = destination.startOnAudioQuality,
                                 onBackClick = popTop,
                                 onOpenDownloadedMusic = {
@@ -618,7 +638,7 @@ fun MainScreen() {
                             )
                         }
                         is DetailDestination.Account -> {
-                            AccountScreen(
+                            com.creed.music.AccountScreen(
                                 onBackClick = popTop,
                                 onLoggedOut = {
                                     detailStack.clear()
@@ -676,12 +696,12 @@ fun MainScreen() {
             )
         }
         // 4. Global Context Option Sheets
-        GlobalSongOptionsSheet()
-        GlobalAlbumOptionsSheet()
-        GlobalArtistOptionsSheet()
-        GlobalMusicVideoOptionsSheet()
-        GlobalPlaylistOptionsSheet()
-        GlobalAddToPlaylistSheet()
+        com.creed.music.GlobalSongOptionsSheet()
+        com.creed.music.GlobalAlbumOptionsSheet()
+        com.creed.music.GlobalArtistOptionsSheet()
+        com.creed.music.GlobalMusicVideoOptionsSheet()
+        com.creed.music.GlobalPlaylistOptionsSheet()
+        com.creed.music.GlobalAddToPlaylistSheet()
     }
 }
 @Preview(showBackground = true)
@@ -707,7 +727,7 @@ fun FloatingNavTab(
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
-        PackableIcon(
+        com.creed.music.PackableIcon(
             iconKey = iconKey,
             contentDescription = label,
             tint = activeColor,
@@ -727,11 +747,11 @@ fun CompactNowPlayingBar(
     onBarClick: () -> Unit = {}
 ) {
     val colors = AppTheme.colors
-    val track = PlayerManager.currentTrack
-    val isPlaying = PlayerManager.isPlaying
-    val swipeEnabled = AppSettingsManager.miniPlayerSwipeEnabled
-    val hideNext = AppSettingsManager.miniPlayerHideNextButton
-    val hidePrev = AppSettingsManager.miniPlayerHidePreviousButton
+    val track = com.creed.music.PlayerManager.currentTrack
+    val isPlaying = com.creed.music.PlayerManager.isPlaying
+    val swipeEnabled = com.creed.music.AppSettingsManager.miniPlayerSwipeEnabled
+    val hideNext = com.creed.music.AppSettingsManager.miniPlayerHideNextButton
+    val hidePrev = com.creed.music.AppSettingsManager.miniPlayerHidePreviousButton
 
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -769,10 +789,10 @@ fun CompactNowPlayingBar(
                             onDragEnd = {
                                 if (totalDrag <= -swipeThresholdPx) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    PlayerManager.skipNext()
+                                    com.creed.music.PlayerManager.skipNext()
                                 } else if (totalDrag >= swipeThresholdPx) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    PlayerManager.skipPrevious()
+                                    com.creed.music.PlayerManager.skipPrevious()
                                 }
                                 scope.launch {
                                     dragOffsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
@@ -799,7 +819,7 @@ fun CompactNowPlayingBar(
                 .background(colors.surfaceCard)
         ) {
             if (track?.imageUrl != null) {
-                StaticOriginalImage(
+                com.creed.music.StaticOriginalImage(
                     imageUrl = track.imageUrl,
                     contentDescription = track.title,
                     contentScale = ContentScale.Crop,
@@ -821,7 +841,7 @@ fun CompactNowPlayingBar(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = track?.artist?.let { formatArtistString(it) } ?: "Tap any song to play",
+                text = track?.artist?.let { com.creed.music.formatArtistString(it) } ?: "Tap any song to play",
                 fontSize = 12.sp,
                 color = colors.softInk,
                 maxLines = 1,
@@ -830,10 +850,10 @@ fun CompactNowPlayingBar(
         }
         if (!hidePrev) {
             IconButton(
-                onClick = { PlayerManager.skipPrevious() },
+                onClick = { com.creed.music.PlayerManager.skipPrevious() },
                 modifier = Modifier.size(45.dp)
             ) {
-                PackableIcon(
+                com.creed.music.PackableIcon(
                     iconKey = "playback_prev",
                     contentDescription = "Previous Track",
                     tint = colors.ink,
@@ -843,10 +863,10 @@ fun CompactNowPlayingBar(
             }
         }
         IconButton(
-            onClick = { PlayerManager.togglePlayPause() },
+            onClick = { com.creed.music.PlayerManager.togglePlayPause() },
             modifier = Modifier.size(45.dp)
         ) {
-            PackableIcon(
+            com.creed.music.PackableIcon(
                 iconKey = if (isPlaying) "playback_pause" else "playback_play",
                 contentDescription = if (isPlaying) "Pause" else "Play",
                 tint = colors.ink,
@@ -856,10 +876,10 @@ fun CompactNowPlayingBar(
         }
         if (!hideNext) {
             IconButton(
-                onClick = { PlayerManager.skipNext() },
+                onClick = { com.creed.music.PlayerManager.skipNext() },
                 modifier = Modifier.size(45.dp)
             ) {
-                PackableIcon(
+                com.creed.music.PackableIcon(
                     iconKey = "playback_next",
                     contentDescription = "Next Track",
                     tint = colors.ink,

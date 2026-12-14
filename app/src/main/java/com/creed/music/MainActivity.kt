@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import coil.Coil
 import coil.ImageLoader
 import coil.decode.ImageDecoderDecoder
+import com.creed.music.ui.screens.MainScreen
 import com.creed.music.ui.theme.MyApplicationTheme
 
 private object NoIndication : IndicationNodeFactory {

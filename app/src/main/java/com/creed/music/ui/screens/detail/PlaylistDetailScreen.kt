@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,6 +46,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,14 +57,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.creed.music.ui.theme.AppTheme
+import com.creed.music.ui.theme.LocalAppColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,7 +106,7 @@ fun PlaylistDetailScreen(
         if (downloadedOnly) rawTracks.filter { DownloadManager.isDownloaded(it.id) } else rawTracks
     }
 
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val haptic = LocalHapticFeedback.current
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     val currentPlaylistObj = playlist.copy(
@@ -116,7 +121,7 @@ fun PlaylistDetailScreen(
             onDismissRequest = { showFullNotesSheet = false },
             containerColor = colors.background,
             dragHandle = {
-                androidx.compose.material3.BottomSheetDefaults.DragHandle(
+                BottomSheetDefaults.DragHandle(
                     color = colors.ink.copy(alpha = 0.28f)
                 )
             },
@@ -155,8 +160,8 @@ fun PlaylistDetailScreen(
         }
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(
-        com.creed.music.ui.theme.LocalAppColors provides colors
+    CompositionLocalProvider(
+        LocalAppColors provides colors
     ) {
         Box(
             modifier = Modifier
@@ -189,7 +194,7 @@ fun PlaylistDetailScreen(
                                 .combinedClickable(
                                     onClick = {},
                                     onLongClick = {
-                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         PlaylistMenuManager.open(currentPlaylistObj)
                                     }
                                 )
@@ -436,14 +441,14 @@ fun PlaylistTrackRow(
     onClick: () -> Unit
 ) {
     val colors = AppTheme.colors
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val haptic = LocalHapticFeedback.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {
-                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     SongMenuManager.open(track)
                 }
             )

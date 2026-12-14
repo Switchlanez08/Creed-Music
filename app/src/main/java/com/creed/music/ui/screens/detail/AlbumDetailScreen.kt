@@ -1,6 +1,7 @@
 package com.creed.music
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.SurroundSound
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,6 +55,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -75,6 +79,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.creed.music.ui.theme.AppTheme
+import com.creed.music.ui.theme.LocalAppColors
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -122,10 +127,10 @@ fun AlbumDetailScreen(
                 } else {
                     isFavorite = !newState
                     detail = detail?.copy(isFavorite = !newState)
-                    android.widget.Toast.makeText(
+                    Toast.makeText(
                         context,
                         "Could not update favourite on server",
-                        android.widget.Toast.LENGTH_SHORT
+                        Toast.LENGTH_SHORT
                     ).show()
                 }
             }
@@ -195,7 +200,7 @@ fun AlbumDetailScreen(
             onDismissRequest = { showFullNotesSheet = false },
             containerColor = colors.background,
             dragHandle = {
-                androidx.compose.material3.BottomSheetDefaults.DragHandle(
+                BottomSheetDefaults.DragHandle(
                     color = colors.ink.copy(alpha = 0.28f)
                 )
             },
@@ -377,8 +382,8 @@ fun AlbumDetailScreen(
         }
     }
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    androidx.compose.runtime.CompositionLocalProvider(
-        com.creed.music.ui.theme.LocalAppColors provides colors
+    CompositionLocalProvider(
+        LocalAppColors provides colors
     ) {
         Box(
             modifier = Modifier
@@ -1080,7 +1085,7 @@ fun AlbumDetailScreenPreview() {
 }
 @Composable
 fun AlbumOptionMenuItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     iconTint: Color = AppTheme.colors.ink,
     textColor: Color = AppTheme.colors.ink,
