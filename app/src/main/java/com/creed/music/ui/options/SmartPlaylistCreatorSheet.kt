@@ -182,18 +182,18 @@ fun SmartPlaylistCreatorSheet(
     LaunchedEffect(Unit) {
         launch { runCatching { SmartPlaylistEvaluator.prefetch() } }
 
-        // 1. Instant 0ms local Room + in-memory snapshot hydration
+        // 1. Instant 0ms local Room + disk snapshot hydration
         launch {
-            val instantIndex = withContext(Dispatchers.IO) {
-                if (!LibrarySyncManager.isReady()) return@withContext LibraryAutocompleteIndex()
-                val dao = LibrarySyncManager.dao()
-                val allAlbums = dao.getAllAlbumsOnce()
-                val artists = dao.getAllArtistsOnce()
-                    .map { it.name.trim() }
-                    .filter { it.isNotEmpty() }
-                    .distinctBy { it.lowercase() }
-                    .sorted()
-                val albums = allAlbums
+            val (artists, albums, localGenres) = withContext(Dispatchers.IO) {
+                val allAlbums = if (LibrarySyncManager.isReady()) LibrarySyncManager.dao().getAllAlbumsOnce() else emptyList()
+                val a = if (LibrarySyncManager.isReady()) {
+                    LibrarySyncManager.dao().getAllArtistsOnce()
+                        .map { it.name.trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinctBy { it.lowercase() }
+                        .sorted()
+                } else emptyList()
+                val al = allAlbums
                     .map { it.title.trim() }
                     .filter { it.isNotEmpty() }
                     .distinctBy { it.lowercase() }
@@ -205,27 +205,33 @@ fun SmartPlaylistCreatorSheet(
                     }
                     .map { it.trim() }
                     .filter { it.isNotEmpty() && !it.equals("Music", ignoreCase = true) }
-                val mergedGenres = (roomGenres + SmartPlaylistEvaluator.getCachedGenres() + existingGenreTags)
+                val g = (roomGenres + SmartPlaylistEvaluator.getCachedGenres() + existingGenreTags)
                     .distinctBy { it.lowercase() }
                     .sorted()
-                LibraryAutocompleteIndex(artists = artists, genres = mergedGenres, albums = albums)
+                Triple(a, al, g)
             }
-            autocompleteIndex = instantIndex
+            autocompleteIndex = autocompleteIndex.copy(
+                artists = (autocompleteIndex.artists + artists).distinctBy { it.lowercase() }.sorted(),
+                albums = (autocompleteIndex.albums + albums).distinctBy { it.lowercase() }.sorted(),
+                genres = (autocompleteIndex.genres + localGenres).distinctBy { it.lowercase() }.sorted()
+            )
         }
 
-        // 2. Hydrate Jellyfin genre cards without blocking on track tags/moods
+        // 2. Load Jellyfin genre cards (same source as SearchScreen)
         launch {
             val networkGenres = withContext(Dispatchers.IO) {
-                runCatching { JellyfinManager.getMusicGenres(forceNetwork = false) }
-                    .getOrDefault(emptyList())
-                    .map { it.name.trim() }
-                    .filter { it.isNotEmpty() }
+                val cached = runCatching { JellyfinManager.getMusicGenres(forceNetwork = false) }.getOrDefault(emptyList())
+                val resolved = cached.ifEmpty {
+                    runCatching { JellyfinManager.getMusicGenres(forceNetwork = true) }.getOrDefault(emptyList())
+                }
+                resolved.map { it.name.trim() }.filter { it.isNotEmpty() }
             }
             if (networkGenres.isNotEmpty()) {
-                val merged = (autocompleteIndex.genres + networkGenres)
-                    .distinctBy { it.lowercase() }
-                    .sorted()
-                autocompleteIndex = autocompleteIndex.copy(genres = merged)
+                autocompleteIndex = autocompleteIndex.copy(
+                    genres = (autocompleteIndex.genres + networkGenres)
+                        .distinctBy { it.lowercase() }
+                        .sorted()
+                )
             }
         }
 
@@ -240,10 +246,16 @@ fun SmartPlaylistCreatorSheet(
         }
     }
 
+    var isEvaluatingPreview by remember { mutableStateOf(false) }
+
     LaunchedEffect(currentConfig) {
-        matchedTracksPreview = null
         previewFailed = false
-        val config = currentConfig ?: return@LaunchedEffect
+        val config = currentConfig ?: run {
+            matchedTracksPreview = null
+            isEvaluatingPreview = false
+            return@LaunchedEffect
+        }
+        isEvaluatingPreview = true
         delay(260.milliseconds)
         try {
             matchedTracksPreview = SmartPlaylistEvaluator.evaluateLocalTracks(config)
@@ -251,6 +263,8 @@ fun SmartPlaylistCreatorSheet(
             throw e
         } catch (_: Exception) {
             previewFailed = true
+        } finally {
+            isEvaluatingPreview = false
         }
     }
 
@@ -1233,16 +1247,25 @@ private fun CompactAppleInput(
     keyboardType: KeyboardType = KeyboardType.Text
 ) {
     val textFieldState = rememberTextFieldState(value)
+    val latestValue by androidx.compose.runtime.rememberUpdatedState(value)
+    val latestOnValueChange by androidx.compose.runtime.rememberUpdatedState(onValueChange)
+    var lastEmitted by remember { mutableStateOf(value) }
 
     LaunchedEffect(value) {
-        if (textFieldState.text.toString() != value) {
+        if (value != lastEmitted && textFieldState.text.toString() != value) {
+            lastEmitted = value
             textFieldState.setTextAndPlaceCursorAtEnd(value)
         }
     }
 
     LaunchedEffect(textFieldState) {
         snapshotFlow { textFieldState.text.toString() }.collectLatest { latest ->
-            if (latest != value) onValueChange(latest)
+            if (latest != lastEmitted) {
+                lastEmitted = latest
+                if (latest != latestValue) {
+                    latestOnValueChange(latest)
+                }
+            }
         }
     }
 

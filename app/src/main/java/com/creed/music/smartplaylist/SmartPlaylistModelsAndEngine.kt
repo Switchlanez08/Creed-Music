@@ -303,15 +303,31 @@ object SmartPlaylistEvaluator {
         getTrackMetaMap()
     }
 
+    private fun triggerBackgroundMetaRefresh(version: Int) {
+        if (pendingFetch?.isActive == true) return
+        pendingFetch = fetchScope.async {
+            val fetched = JellyfinManager.fetchAllTrackSmartMetadata()
+            if (fetched.isNotEmpty()) {
+                val fresh = MetaSnapshot(version, System.currentTimeMillis(), fetched)
+                snapshot = fresh
+                LocalSnapshotCache.write(META_KEY, fresh)
+            }
+            fetched
+        }
+    }
+
     private suspend fun getTrackMetaMap(): Map<String, TrackRemoteMeta> {
         val version = LibrarySyncManager.syncVersion
         val fetch = fetchLock.withLock {
             val saved = snapshot
                 ?: LocalSnapshotCache.read<MetaSnapshot>(META_KEY, MetaSnapshot::class.java)
-            if (saved != null && saved.syncVersion == version &&
-                System.currentTimeMillis() - saved.savedAt < META_MAX_AGE_MS
-            ) {
+            if (saved != null && saved.tracks.isNotEmpty()) {
                 snapshot = saved
+                val isStale = saved.syncVersion != version ||
+                        (System.currentTimeMillis() - saved.savedAt >= META_MAX_AGE_MS)
+                if (isStale) {
+                    triggerBackgroundMetaRefresh(version)
+                }
                 return saved.tracks
             }
             pendingFetch?.takeIf { it.isActive } ?: fetchScope.async {
@@ -367,8 +383,10 @@ object SmartPlaylistEvaluator {
         }
     }
 
-    fun getCachedGenres(): List<String> {
-        val map = snapshot?.tracks ?: return emptyList()
+    suspend fun getCachedGenres(): List<String> {
+        val saved = snapshot
+            ?: LocalSnapshotCache.read<MetaSnapshot>(META_KEY, MetaSnapshot::class.java)?.also { snapshot = it }
+        val map = saved?.tracks ?: return emptyList()
         return map.values
             .flatMap { it.genresText.split(",") }
             .map { it.trim() }

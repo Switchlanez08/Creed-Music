@@ -574,7 +574,7 @@ object JellyfinManager {
             runCatching {
                 val out = HashMap<String, SmartPlaylistEvaluator.TrackRemoteMeta>(2048)
                 var startIndex = 0
-                val pageSize = 2000
+                val pageSize = 10000
 
                 data class AlbumMetaFallback(
                     val year: Int?,
@@ -592,7 +592,8 @@ object JellyfinManager {
                             "Recursive" to "true",
                             "Fields" to "Genres,Tags,PremiereDate",
                             "EnableImages" to "false",
-                            "Limit" to "5000"
+                            "EnableTotalRecordCount" to "false",
+                            "Limit" to "10000"
                         )
                     ).content.items.associate { alb ->
                         val albPremiere = alb.premiereDate
@@ -606,6 +607,8 @@ object JellyfinManager {
                     }
                 }.getOrDefault(emptyMap()) }
 
+                val albumMetaById = albumsDeferred.await()
+
                 while (true) {
                     val res = currentApi.get<BaseItemDtoQueryResult>(
                         pathTemplate = "/Users/$currentUserId/Items",
@@ -617,11 +620,10 @@ object JellyfinManager {
                             "EnableImages" to "false",
                             "StartIndex" to startIndex.toString(),
                             "Limit" to pageSize.toString(),
-                            "EnableTotalRecordCount" to "true"
+                            "EnableTotalRecordCount" to "false"
                         )
                     ).content
 
-                    val albumMetaById = albumsDeferred.await()
                     for (item in res.items) {
                         val albFallback = item.albumId?.toString()?.lowercase()?.let { albumMetaById[it] }
                         val resolvedYear = item.productionYear ?: albFallback?.year
@@ -651,7 +653,7 @@ object JellyfinManager {
                         )
                     }
 
-                    if (res.items.isEmpty() || (res.totalRecordCount > 0 && out.size >= res.totalRecordCount)) {
+                    if (res.items.size < pageSize) {
                         break
                     }
                     startIndex += res.items.size
@@ -813,9 +815,66 @@ object JellyfinManager {
                 emptyList()
             }
 
-            // Await server writes under per-playlist lock so reloadNonce never races with an in-flight save
-            lockForPlaylist(playlistId).withLock {
-                val fullOverview = SmartPlaylistSerializer.attachMetadata(description, smartConfig)
+            val immediateDetail = JellyfinPlaylistDetail(
+                id = playlistId,
+                title = name,
+                imageUrl = immediateImageUrl,
+                summaryText = "${immediateTracks.size} ${if (immediateTracks.size == 1) "song" else "songs"}",
+                lastUpdatedText = "Just Updated",
+                overview = SmartPlaylistSerializer.stripMetadata(description),
+                tracks = immediateTracks
+            )
+            LocalSnapshotCache.write("playlist_detail_v3_$playlistId", immediateDetail)
+
+            appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                ?.edit {
+                    putLong("playlist_updated_$playlistId", System.currentTimeMillis())
+                    putInt("smart_pl_sync_ver_$playlistId", LibrarySyncManager.syncVersion)
+                }
+
+            val resultPlaylist = JellyfinPlaylist(
+                id = playlistId,
+                title = name,
+                songCount = immediateTracks.size,
+                imageUrl = immediateImageUrl
+            )
+            if (LibrarySyncManager.isReady()) {
+                val dao = LibrarySyncManager.dao()
+                val newEntity = PlaylistEntity(
+                    id = playlistId.toString(),
+                    title = name,
+                    songCount = immediateTracks.size,
+                    imageUrl = immediateImageUrl
+                )
+                if (dao.getAllPlaylistsOnce().isNotEmpty()) {
+                    dao.upsertPlaylists(listOf(newEntity))
+                } else {
+                    val others = getPlaylists(forceNetwork = false)
+                    dao.upsertPlaylists(
+                        (others.filterNot { it.id == playlistId }.map {
+                            PlaylistEntity(
+                                id = it.id.toString(),
+                                title = it.title,
+                                songCount = it.songCount,
+                                imageUrl = it.imageUrl
+                            )
+                        } + newEntity)
+                    )
+                }
+                LibrarySyncManager.notifyPlaylistsChanged()
+            }
+
+            if (tags.any { it.equals("TPFY", true) }) LocalSnapshotCache.invalidate("home_top_picks")
+            if (tags.any { it.equals("MOOD", true) }) LocalSnapshotCache.invalidate("home_mood_playlists")
+            if (tags.any { it.equals("SARS", true) }) LocalSnapshotCache.invalidate("home_new_releases_release_date_20")
+            extractTagGenres(tags).forEach { g ->
+                LocalSnapshotCache.invalidate("genre_detail_v8_${g.lowercase().trim()}")
+            }
+
+            // Finish server metadata, remaining track sync (>100), and cover upload in appScope
+            appScope.launch {
+                lockForPlaylist(playlistId).withLock {
+                    val fullOverview = SmartPlaylistSerializer.attachMetadata(description, smartConfig)
                 val getConn = (java.net.URL("$baseUrl/Items/$playlistId?userId=$currentUserId").openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 8000
@@ -944,15 +1003,11 @@ object JellyfinManager {
                     LibrarySyncManager.notifyPlaylistsChanged()
                 }
 
-                if (tags.any { it.equals("TPFY", true) }) LocalSnapshotCache.invalidate("home_top_picks")
-                if (tags.any { it.equals("MOOD", true) }) LocalSnapshotCache.invalidate("home_mood_playlists")
-                if (tags.any { it.equals("SARS", true) }) LocalSnapshotCache.invalidate("home_new_releases_release_date_20")
-                extractTagGenres(tags).forEach { g ->
-                    LocalSnapshotCache.invalidate("genre_detail_v8_${g.lowercase().trim()}")
+                    LocalSnapshotCache.write("playlist_detail_v3_$playlistId", immediateDetail)
                 }
-
-                resultPlaylist
             }
+
+            resultPlaylist
         }.onFailure { e ->
             android.util.Log.e("JellyfinManager", "createOrUpdateUserPlaylist failed", e)
         }.getOrNull()
@@ -2489,6 +2544,7 @@ object JellyfinManager {
                         "IncludeItemTypes" to "${BaseItemKind.MUSIC_ALBUM.serialName},${BaseItemKind.PLAYLIST.serialName}",
                         "Recursive" to "true",
                         "Fields" to "Tags,PrimaryImageAspectRatio",
+                        "EnableTotalRecordCount" to "false",
                         "Limit" to "1000"
                     )
                 ).content
