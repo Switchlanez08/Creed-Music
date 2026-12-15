@@ -181,32 +181,62 @@ fun SmartPlaylistCreatorSheet(
 
     LaunchedEffect(Unit) {
         launch { runCatching { SmartPlaylistEvaluator.prefetch() } }
+
+        // 1. Instant 0ms local Room + in-memory snapshot hydration
         launch {
-            autocompleteIndex = withContext(Dispatchers.IO) {
+            val instantIndex = withContext(Dispatchers.IO) {
                 if (!LibrarySyncManager.isReady()) return@withContext LibraryAutocompleteIndex()
                 val dao = LibrarySyncManager.dao()
+                val allAlbums = dao.getAllAlbumsOnce()
                 val artists = dao.getAllArtistsOnce()
                     .map { it.name.trim() }
                     .filter { it.isNotEmpty() }
                     .distinctBy { it.lowercase() }
                     .sorted()
-                val albums = dao.getAllAlbumsOnce()
+                val albums = allAlbums
                     .map { it.title.trim() }
                     .filter { it.isNotEmpty() }
                     .distinctBy { it.lowercase() }
                     .sorted()
-                val genres = runCatching { JellyfinManager.getMusicGenres(forceNetwork = false) }
+                val roomGenres = allAlbums
+                    .flatMap { alb ->
+                        alb.genreAndYear.substringBefore(" · ")
+                            .split("/", ",")
+                    }
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && !it.equals("Music", ignoreCase = true) }
+                val mergedGenres = (roomGenres + SmartPlaylistEvaluator.getCachedGenres() + existingGenreTags)
+                    .distinctBy { it.lowercase() }
+                    .sorted()
+                LibraryAutocompleteIndex(artists = artists, genres = mergedGenres, albums = albums)
+            }
+            autocompleteIndex = instantIndex
+        }
+
+        // 2. Hydrate Jellyfin genre cards without blocking on track tags/moods
+        launch {
+            val networkGenres = withContext(Dispatchers.IO) {
+                runCatching { JellyfinManager.getMusicGenres(forceNetwork = false) }
                     .getOrDefault(emptyList())
                     .map { it.name.trim() }
                     .filter { it.isNotEmpty() }
+            }
+            if (networkGenres.isNotEmpty()) {
+                val merged = (autocompleteIndex.genres + networkGenres)
                     .distinctBy { it.lowercase() }
                     .sorted()
-                val tags = runCatching { SmartPlaylistEvaluator.getAllAvailableTags() }
-                    .getOrDefault(emptyList())
-                val moods = runCatching { SmartPlaylistEvaluator.getAllAvailableMoods() }
-                    .getOrDefault(emptyList())
-                LibraryAutocompleteIndex(artists = artists, genres = genres, albums = albums, tags = tags, moods = moods)
+                autocompleteIndex = autocompleteIndex.copy(genres = merged)
             }
+        }
+
+        // 3. Hydrate tags & moods independently once smart_track_meta finishes
+        launch {
+            val (tags, moods) = withContext(Dispatchers.IO) {
+                val t = runCatching { SmartPlaylistEvaluator.getAllAvailableTags() }.getOrDefault(emptyList())
+                val m = runCatching { SmartPlaylistEvaluator.getAllAvailableMoods() }.getOrDefault(emptyList())
+                t to m
+            }
+            autocompleteIndex = autocompleteIndex.copy(tags = tags, moods = moods)
         }
     }
 
@@ -1050,6 +1080,7 @@ private fun AppleRuleRow(
                     val defaultVal = when (newField.valueKind) {
                         SmartValueKind.BOOLEAN -> "true"
                         SmartValueKind.QUALITY -> "Lossless"
+                        SmartValueKind.RELATIVE_AGE -> "2:years"
                         else -> ""
                     }
                     onUpdate(
@@ -1090,6 +1121,41 @@ private fun AppleRuleRow(
                     options = options,
                     onSelectIndex = { onUpdate(rule.copy(value = options[it])) }
                 )
+            }
+            SmartValueKind.RELATIVE_AGE -> {
+                val parts = rule.value.ifBlank { "2:years" }.split(":")
+                val amountStr = parts.getOrNull(0)?.filter { it.isDigit() }.orEmpty().ifEmpty { "2" }
+                val units = listOf("days", "weeks", "months", "years")
+                val currentUnit = parts.getOrNull(1)?.lowercase()?.takeIf { it in units } ?: "years"
+                val latestRule by androidx.compose.runtime.rememberUpdatedState(rule)
+                val latestOnUpdate by androidx.compose.runtime.rememberUpdatedState(onUpdate)
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        CompactAppleInput(
+                            value = amountStr,
+                            onValueChange = { next ->
+                                val digits = next.filter { it.isDigit() }
+                                latestOnUpdate(latestRule.copy(value = "$digits:$currentUnit"))
+                            },
+                            placeholder = "2",
+                            containerColor = DsField,
+                            keyboardType = KeyboardType.Number
+                        )
+                    }
+                    InlineSelectorPill(
+                        currentLabel = currentUnit,
+                        options = units,
+                        onSelectIndex = { idx ->
+                            val keepAmount = amountStr.ifEmpty { "2" }
+                            latestOnUpdate(latestRule.copy(value = "$keepAmount:${units[idx]}"))
+                        }
+                    )
+                }
             }
             SmartValueKind.NUMBER -> {
                 if (rule.operator != SmartRuleOperator.HAS_ANY) {

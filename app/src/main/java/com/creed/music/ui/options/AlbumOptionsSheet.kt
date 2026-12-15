@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.outlined.AddToQueue
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Share
@@ -278,9 +279,11 @@ fun GlobalAlbumOptionsSheet() {
                 label = "Play Next",
                 onClick = {
                     val targetId = loadedDetail?.id ?: album.id
+                    val cached = loadedDetail
+                    AlbumMenuManager.dismiss()
                     if (targetId != null) {
-                        coroutineScope.launch {
-                            val detail = loadedDetail ?: JellyfinManager.getAlbumDetails(targetId)
+                        JellyfinManager.appScope.launch {
+                            val detail = cached ?: JellyfinManager.getAlbumDetails(targetId)
                             val tracks = detail?.tracks?.map { track ->
                                 PlayingTrack(
                                     id = track.id,
@@ -294,12 +297,45 @@ fun GlobalAlbumOptionsSheet() {
                                 )
                             } ?: emptyList()
                             if (tracks.isNotEmpty()) {
-                                PlayerManager.playNext(tracks)
-                                Toast.makeText(context, "Playing Next", Toast.LENGTH_SHORT).show()
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    PlayerManager.playNext(tracks)
+                                    Toast.makeText(context, "Playing Next", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     }
+                }
+            )
+            GlobalAlbumMenuItem(
+                icon = Icons.Outlined.AddToQueue,
+                label = "Add to Queue",
+                onClick = {
+                    val targetId = loadedDetail?.id ?: album.id
+                    val cached = loadedDetail
                     AlbumMenuManager.dismiss()
+                    if (targetId != null) {
+                        JellyfinManager.appScope.launch {
+                            val detail = cached ?: JellyfinManager.getAlbumDetails(targetId)
+                            val tracks = detail?.tracks?.map { track ->
+                                PlayingTrack(
+                                    id = track.id,
+                                    title = track.title,
+                                    artist = track.artist,
+                                    albumTitle = detail.title,
+                                    imageUrl = detail.imageUrl,
+                                    isLossless = track.isLossless,
+                                    isExplicit = track.isExplicit,
+                                    losslessLabel = track.losslessLabel
+                                )
+                            } ?: emptyList()
+                            if (tracks.isNotEmpty()) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    PlayerManager.addToQueue(tracks)
+                                    Toast.makeText(context, "Added to Queue", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
                 }
             )
             GlobalAlbumMenuItem(

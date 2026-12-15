@@ -576,22 +576,32 @@ object JellyfinManager {
                 var startIndex = 0
                 val pageSize = 2000
 
-                // Also fetch album years/genres/tags as fallback for tracks
+                data class AlbumMetaFallback(
+                    val year: Int?,
+                    val premiereEpoch: Long,
+                    val genresText: String,
+                    val tags: List<String>
+                )
+
+                // Also fetch album years/premiere dates/genres/tags as fallback for tracks
                 val albumsDeferred = async { runCatching {
                     currentApi.get<BaseItemDtoQueryResult>(
                         pathTemplate = "/Users/$currentUserId/Items",
                         queryParameters = mapOf(
                             "IncludeItemTypes" to BaseItemKind.MUSIC_ALBUM.serialName,
                             "Recursive" to "true",
-                            "Fields" to "Genres,Tags",
+                            "Fields" to "Genres,Tags,PremiereDate",
                             "EnableImages" to "false",
                             "Limit" to "5000"
                         )
                     ).content.items.associate { alb ->
-                        alb.id.toString().lowercase() to Triple(
-                            alb.productionYear,
-                            resolveItemGenres(alb).joinToString(", "),
-                            alb.tags.orEmpty()
+                        val albPremiere = alb.premiereDate
+                            ?.atZone(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli() ?: 0L
+                        alb.id.toString().lowercase() to AlbumMetaFallback(
+                            year = alb.productionYear,
+                            premiereEpoch = albPremiere,
+                            genresText = resolveItemGenres(alb).joinToString(", "),
+                            tags = alb.tags.orEmpty()
                         )
                     }
                 }.getOrDefault(emptyMap()) }
@@ -603,7 +613,7 @@ object JellyfinManager {
                             "IncludeItemTypes" to BaseItemKind.AUDIO.serialName,
                             "Recursive" to "true",
                             "EnableUserData" to "true",
-                            "Fields" to "Genres,Tags,DateCreated,UserData",
+                            "Fields" to "Genres,Tags,DateCreated,PremiereDate,UserData",
                             "EnableImages" to "false",
                             "StartIndex" to startIndex.toString(),
                             "Limit" to pageSize.toString(),
@@ -614,10 +624,13 @@ object JellyfinManager {
                     val albumMetaById = albumsDeferred.await()
                     for (item in res.items) {
                         val albFallback = item.albumId?.toString()?.lowercase()?.let { albumMetaById[it] }
-                        val resolvedYear = item.productionYear ?: albFallback?.first
+                        val resolvedYear = item.productionYear ?: albFallback?.year
+                        val itemPremiere = item.premiereDate
+                            ?.atZone(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli() ?: 0L
+                        val resolvedPremiere = if (itemPremiere > 0L) itemPremiere else (albFallback?.premiereEpoch ?: 0L)
                         val trackGenres = resolveItemGenres(item).joinToString(", ")
-                        val resolvedGenres = trackGenres.ifBlank { albFallback?.second.orEmpty() }
-                        val mergedTags = (item.tags.orEmpty() + albFallback?.third.orEmpty()).distinct()
+                        val resolvedGenres = trackGenres.ifBlank { albFallback?.genresText.orEmpty() }
+                        val mergedTags = (item.tags.orEmpty() + albFallback?.tags.orEmpty()).distinct()
                         val isFav = item.userData?.isFavorite == true
                         val playCount = item.userData?.playCount ?: 0
                         val lastPlayedEpoch = item.userData?.lastPlayedDate
@@ -627,6 +640,7 @@ object JellyfinManager {
 
                         out[item.id.toString().lowercase()] = SmartPlaylistEvaluator.TrackRemoteMeta(
                             year = resolvedYear,
+                            premiereDateEpoch = resolvedPremiere,
                             genresText = resolvedGenres,
                             isFavorite = isFav,
                             tags = mergedTags,
@@ -1549,6 +1563,31 @@ object JellyfinManager {
     internal fun resolveItemGenres(item: org.jellyfin.sdk.model.api.BaseItemDto): List<String> {
         val tagGenres = extractTagGenres(item.tags)
         return tagGenres.ifEmpty { item.genres.orEmpty() }
+    }
+
+    internal fun resolveReleaseCategory(tags: List<String>?): ReleaseCategory {
+        if (tags.isNullOrEmpty()) return ReleaseCategory.ALBUM
+        val normalized = tags.map { it.trim().replace('=', ':').uppercase() }
+        return when {
+            normalized.any {
+                it == "RELEASETYPE:COMPILATION" ||
+                        it == "RELEASETYPE:SOUNDTRACK" ||
+                        it == "COMPILATION" ||
+                        it == "SOUNDTRACK"
+            } -> ReleaseCategory.COMPILATION_SOUNDTRACK
+            normalized.any {
+                it == "RELEASETYPE:MIXTAPE" || it == "MIXTAPE"
+            } -> ReleaseCategory.MIXTAPE
+            normalized.any {
+                it == "RELEASETYPE:SINGLE" ||
+                        it == "RELEASETYPE:EP" ||
+                        it.startsWith("RELEASETYPE:SINGLE;") ||
+                        it.startsWith("RELEASETYPE:EP;") ||
+                        it.startsWith("RELEASETYPE:ALBUM;SINGLE") ||
+                        it.startsWith("RELEASETYPE:ALBUM;EP")
+            } -> ReleaseCategory.SINGLE_EP
+            else -> ReleaseCategory.ALBUM
+        }
     }
 
     internal fun resolveIsEssential(tags: List<String>?, itemId: UUID? = null): Boolean {
@@ -2905,7 +2944,7 @@ object JellyfinManager {
                                 "Fields" to "Tags,OfficialRating,ProductionYear",
                                 "SortBy" to "PlayCount,SortName",
                                 "SortOrder" to "Descending",
-                                "Limit" to "30"
+                                "Limit" to "300"
                             )
                         ).content.items
                     }
@@ -2976,23 +3015,16 @@ object JellyfinManager {
                     val videoItems = videosDeferred.await()
                     val playlistItems = playlistsDeferred.await()
                     val similarItems = similarDeferred.await()
+                    val trackTagsByAlbumId = songItems
+                        .filter { it.albumId != null && !it.tags.isNullOrEmpty() }
+                        .groupBy { it.albumId!! }
+                        .mapValues { (_, tracks) -> tracks.flatMap { it.tags.orEmpty() } }
+
                     val albums = albumItems.map { item ->
                         val hasImg = !item.imageTags.isNullOrEmpty()
                         val yearSuffix = item.productionYear?.toString() ?: ""
-                        val tags = item.tags ?: emptyList()
-
-                        val category = when {
-                            tags.any {
-                                it.equals("RELEASETYPE:COMPILATION", ignoreCase = true) ||
-                                        it.equals("RELEASETYPE:SOUNDTRACK", ignoreCase = true)
-                            } -> ReleaseCategory.COMPILATION_SOUNDTRACK
-                            tags.any { it.equals("RELEASETYPE:MIXTAPE", ignoreCase = true) } -> ReleaseCategory.MIXTAPE
-                            tags.any {
-                                it.equals("RELEASETYPE:SINGLE", ignoreCase = true) ||
-                                        it.equals("RELEASETYPE:EP", ignoreCase = true)
-                            } -> ReleaseCategory.SINGLE_EP
-                            else -> ReleaseCategory.ALBUM
-                        }
+                        val tags = (item.tags.orEmpty() + trackTagsByAlbumId[item.id].orEmpty()).distinct()
+                        val category = resolveReleaseCategory(tags)
 
                         JellyfinAlbum(
                             id = item.id,
@@ -3163,17 +3195,29 @@ object JellyfinManager {
             val token = currentApi.accessToken ?: ""
 
             try {
-                val resolvedId = artistId ?: run {
-                    currentApi.get<BaseItemDtoQueryResult>(
+                val cleanLookupName = artistName.split(",", "&").firstOrNull()?.trim().orEmpty().ifEmpty { artistName.trim() }
+                val localMatchedArtistId = if (LibrarySyncManager.isReady()) {
+                    LibrarySyncManager.dao().getAllArtistsOnce().firstOrNull {
+                        it.name.equals(artistName.trim(), ignoreCase = true) ||
+                                it.name.equals(cleanLookupName, ignoreCase = true)
+                    }?.id?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                } else null
+
+                val resolvedId = localMatchedArtistId ?: artistId ?: run {
+                    val candidates = currentApi.get<BaseItemDtoQueryResult>(
                         pathTemplate = "/Users/$currentUserId/Items",
                         queryParameters = mapOf(
                             "userId" to currentUserId.toString(),
-                            "SearchTerm" to artistName,
+                            "SearchTerm" to cleanLookupName,
                             "IncludeItemTypes" to BaseItemKind.MUSIC_ARTIST.serialName,
                             "Recursive" to "true",
-                            "Limit" to "1"
+                            "Limit" to "10"
                         )
-                    ).content.items.firstOrNull()?.id ?: return@withContext null
+                    ).content.items
+                    candidates.firstOrNull { it.name.equals(artistName.trim(), ignoreCase = true) }?.id
+                        ?: candidates.firstOrNull { it.name.equals(cleanLookupName, ignoreCase = true) }?.id
+                        ?: candidates.firstOrNull()?.id
+                        ?: return@withContext null
                 }
 
                 coroutineScope {
@@ -3210,7 +3254,7 @@ object JellyfinManager {
                                 "Fields" to "Tags,OfficialRating,ProductionYear",
                                 "SortBy" to "PlayCount,SortName",
                                 "SortOrder" to "Descending",
-                                "Limit" to "30"
+                                "Limit" to "300"
                             )
                         ).content.items
                     }
@@ -3220,23 +3264,16 @@ object JellyfinManager {
                     val albumItems = albumsDeferred.await()
                     val songItems = topSongsDeferred.await()
 
+                    val trackTagsByAlbumId = songItems
+                        .filter { it.albumId != null && !it.tags.isNullOrEmpty() }
+                        .groupBy { it.albumId!! }
+                        .mapValues { (_, tracks) -> tracks.flatMap { it.tags.orEmpty() } }
+
                     val albums = albumItems.map { item ->
                         val hasImg = !item.imageTags.isNullOrEmpty()
                         val yearSuffix = item.productionYear?.toString() ?: ""
-                        val tags = item.tags ?: emptyList()
-
-                        val category = when {
-                            tags.any {
-                                it.equals("RELEASETYPE:COMPILATION", ignoreCase = true) ||
-                                        it.equals("RELEASETYPE:SOUNDTRACK", ignoreCase = true)
-                            } -> ReleaseCategory.COMPILATION_SOUNDTRACK
-                            tags.any { it.equals("RELEASETYPE:MIXTAPE", ignoreCase = true) } -> ReleaseCategory.MIXTAPE
-                            tags.any {
-                                it.equals("RELEASETYPE:SINGLE", ignoreCase = true) ||
-                                        it.equals("RELEASETYPE:EP", ignoreCase = true)
-                            } -> ReleaseCategory.SINGLE_EP
-                            else -> ReleaseCategory.ALBUM
-                        }
+                        val tags = (item.tags.orEmpty() + trackTagsByAlbumId[item.id].orEmpty()).distinct()
+                        val category = resolveReleaseCategory(tags)
 
                         JellyfinAlbum(
                             id = item.id,

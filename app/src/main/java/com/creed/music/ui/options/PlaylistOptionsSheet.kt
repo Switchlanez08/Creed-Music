@@ -21,8 +21,10 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.AddToQueue
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
@@ -67,6 +69,23 @@ object PlaylistMenuManager {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlobalPlaylistOptionsSheet() {
+    var editingPlaylistData by remember {
+        mutableStateOf<Triple<JellyfinPlaylist, String, Pair<List<String>, SmartPlaylistConfig?>>?>(null)
+    }
+
+    editingPlaylistData?.let { (targetPl, initialDesc, tagsAndConfig) ->
+        SmartPlaylistCreatorSheet(
+            existingPlaylistId = targetPl.id,
+            initialTitle = targetPl.title,
+            initialDescription = initialDesc,
+            initialImageUrl = targetPl.imageUrl,
+            initialTags = tagsAndConfig.first,
+            initialSmartConfig = tagsAndConfig.second,
+            onDismiss = { editingPlaylistData = null },
+            onSaved = { editingPlaylistData = null }
+        )
+    }
+
     val playlist = PlaylistMenuManager.selectedPlaylist ?: return
     val colors = AppTheme.colors
     val context = LocalContext.current
@@ -267,6 +286,23 @@ fun GlobalPlaylistOptionsSheet() {
                 }
             )
             PlaylistOptionMenuItem(
+                icon = Icons.Outlined.AddToQueue,
+                label = "Add to Queue",
+                onClick = {
+                    val targetId = playlist.id
+                    PlaylistMenuManager.dismiss()
+                    appScope.launch {
+                        val detail = JellyfinManager.getPlaylistDetails(targetId)
+                        if (detail != null && detail.tracks.isNotEmpty()) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                PlayerManager.addToQueue(detail.tracks)
+                                Toast.makeText(context, "Added to Queue", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+            )
+            PlaylistOptionMenuItem(
                 icon = Icons.Outlined.Share,
                 label = "Share Playlist",
                 onClick = {
@@ -308,6 +344,25 @@ fun GlobalPlaylistOptionsSheet() {
                 color = colors.divider,
                 thickness = 0.8.dp,
                 modifier = Modifier.padding(vertical = 4.dp)
+            )
+
+            PlaylistOptionMenuItem(
+                icon = Icons.Outlined.Edit,
+                label = "Edit Playlist",
+                onClick = {
+                    val target = playlist
+                    PlaylistMenuManager.dismiss()
+                    appScope.launch {
+                        val meta = JellyfinManager.getPlaylistEditMetadata(target.id)
+                        val detail = JellyfinManager.getPlaylistDetails(target.id, forceNetwork = false)
+                        val desc = meta?.first ?: detail?.overview.orEmpty()
+                        val tags = meta?.second.orEmpty()
+                        val config = meta?.third
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            editingPlaylistData = Triple(target, desc, tags to config)
+                        }
+                    }
+                }
             )
 
             PlaylistOptionMenuItem(

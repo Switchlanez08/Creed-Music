@@ -508,12 +508,13 @@ fun MainScreen() {
                 }
                 // 2. Layered Detail Navigation Stack
                 detailStack.forEachIndexed { index, destination ->
-                    val popTop = {
-                        if (detailStack.isNotEmpty() && index == detailStack.lastIndex) {
-                            detailStack.removeAt(detailStack.lastIndex)
+                    androidx.compose.runtime.key(destination) {
+                        val popTop = {
+                            if (detailStack.isNotEmpty() && index == detailStack.lastIndex) {
+                                detailStack.removeAt(detailStack.lastIndex)
+                            }
                         }
-                    }
-                    when (destination) {
+                        when (destination) {
                         is DetailDestination.Genre -> {
                             GenreDetailScreen(
                                 genreName = destination.genreName,
@@ -644,14 +645,15 @@ fun MainScreen() {
                                 }
                             )
                         }
-                        is DetailDestination.Account -> {
-                            com.creed.music.AccountScreen(
-                                onBackClick = popTop,
-                                onLoggedOut = {
-                                    detailStack.clear()
-                                    (context as? android.app.Activity)?.recreate()
-                                }
-                            )
+                            is DetailDestination.Account -> {
+                                com.creed.music.AccountScreen(
+                                    onBackClick = popTop,
+                                    onLoggedOut = {
+                                        detailStack.clear()
+                                        (context as? android.app.Activity)?.recreate()
+                                    }
+                                )
+                            }
                         }
                     }
                 }

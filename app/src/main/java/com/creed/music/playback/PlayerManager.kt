@@ -1232,4 +1232,20 @@ object PlayerManager {
         prewarmUpcomingCover(updatedQueue, currentIndex)
         syncFullQueueToExoPlayer(keepCurrentPlayback = true)
     }
+
+    fun addToQueue(tracks: List<PlayingTrack>) {
+        if (tracks.isEmpty()) return
+        if (queue.isEmpty() || currentIndex < 0) {
+            playTracks(tracks, 0)
+            return
+        }
+        if (isCrossfading) cancelActiveCrossfade()
+        val updatedQueue = queue + tracks
+        queue = updatedQueue
+        prewarmUpcomingCover(updatedQueue, currentIndex)
+        syncFullQueueToExoPlayer(keepCurrentPlayback = true)
+        if (isAutoplayEnabled) {
+            refreshAutoplayQueue(updatedQueue.last().id, force = true)
+        }
+    }
 }

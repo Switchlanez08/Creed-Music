@@ -81,6 +81,11 @@ enum class SmartRuleField(
         ),
         SmartValueKind.NUMBER
     ),
+    RELEASE_DATE(
+        "Release Date",
+        listOf(SmartRuleOperator.NEWER_THAN, SmartRuleOperator.OLDER_THAN),
+        SmartValueKind.RELATIVE_AGE
+    ),
     YEAR(
         "Year",
         listOf(SmartRuleOperator.IS, SmartRuleOperator.GREATER_THAN, SmartRuleOperator.LESS_THAN, SmartRuleOperator.IS_NOT),
@@ -115,11 +120,13 @@ enum class SmartRuleOperator(val label: String) {
     DOES_NOT_CONTAIN("does not contain"),
     GREATER_THAN("is after / greater than"),
     LESS_THAN("is before / less than"),
+    NEWER_THAN("newer than"),
+    OLDER_THAN("older than"),
     HAS_ANY("has any rank")
 }
 
 enum class SmartValueKind {
-    TEXT, NUMBER, BOOLEAN, QUALITY
+    TEXT, NUMBER, BOOLEAN, QUALITY, RELATIVE_AGE
 }
 
 sealed class SmartRuleNode {
@@ -260,6 +267,7 @@ object SmartPlaylistSerializer {
 object SmartPlaylistEvaluator {
     data class TrackRemoteMeta(
         @SerializedName("y") val year: Int?,
+        @SerializedName("pd") val premiereDateEpoch: Long = 0L,
         @SerializedName("g") val genresText: String,
         @SerializedName("f") val isFavorite: Boolean,
         @SerializedName("tg") val tags: List<String> = emptyList(),
@@ -346,6 +354,7 @@ object SmartPlaylistEvaluator {
             when (node) {
                 is SmartRuleNode.Group -> needsRemoteMeta(node.children, SmartSortBy.RANDOM)
                 is SmartRuleNode.Rule -> node.field in setOf(
+                    SmartRuleField.RELEASE_DATE,
                     SmartRuleField.YEAR,
                     SmartRuleField.GENRE,
                     SmartRuleField.FAVORITE,
@@ -356,6 +365,16 @@ object SmartPlaylistEvaluator {
                 )
             }
         }
+    }
+
+    fun getCachedGenres(): List<String> {
+        val map = snapshot?.tracks ?: return emptyList()
+        return map.values
+            .flatMap { it.genresText.split(",") }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+            .sorted()
     }
 
     suspend fun getAllAvailableTags(): List<String> {
@@ -388,6 +407,7 @@ object SmartPlaylistEvaluator {
     data class TrackEvalContext(
         val track: TrackEntity,
         val albumYear: Int?,
+        val premiereDateEpoch: Long,
         val albumGenresText: String,
         val tags: List<String>,
         val isDownloaded: Boolean,
@@ -443,6 +463,7 @@ object SmartPlaylistEvaluator {
                 val ctx = TrackEvalContext(
                     track = track,
                     albumYear = remote?.year,
+                    premiereDateEpoch = remote?.premiereDateEpoch ?: 0L,
                     albumGenresText = remote?.genresText.orEmpty(),
                     tags = remote?.tags.orEmpty(),
                     isDownloaded = key in downloadedIds,
@@ -585,6 +606,24 @@ object SmartPlaylistEvaluator {
                 }
             }
             SmartRuleField.GENRE -> matchString(ctx.albumGenresText, rule.operator, rule.value)
+            SmartRuleField.RELEASE_DATE -> {
+                val cutoffEpoch = parseRelativeCutoffEpoch(rule.value) ?: return true
+                val trackReleaseEpoch = when {
+                    ctx.premiereDateEpoch > 0L -> ctx.premiereDateEpoch
+                    ctx.albumYear != null && ctx.albumYear > 0 -> {
+                        java.time.LocalDate.of(ctx.albumYear, 1, 1)
+                            .atStartOfDay(java.time.ZoneOffset.UTC)
+                            .toInstant()
+                            .toEpochMilli()
+                    }
+                    else -> return false
+                }
+                when (rule.operator) {
+                    SmartRuleOperator.NEWER_THAN -> trackReleaseEpoch >= cutoffEpoch
+                    SmartRuleOperator.OLDER_THAN -> trackReleaseEpoch < cutoffEpoch
+                    else -> trackReleaseEpoch >= cutoffEpoch
+                }
+            }
             SmartRuleField.YEAR -> {
                 val targetYear = rule.value.trim().toIntOrNull() ?: return true
                 val yearMatch = ctx.albumYear ?: return false
@@ -624,6 +663,23 @@ object SmartPlaylistEvaluator {
             }
         }
     }
+    private fun parseRelativeCutoffEpoch(rawValue: String): Long? {
+        val clean = rawValue.trim()
+        if (clean.isEmpty()) return null
+        val parts = clean.split(":", " ").map { it.trim() }.filter { it.isNotEmpty() }
+        val amount = parts.getOrNull(0)?.toLongOrNull() ?: return null
+        if (amount <= 0L) return null
+        val unit = parts.getOrNull(1)?.lowercase() ?: "years"
+        val now = java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC)
+        val cutoff = when {
+            unit.startsWith("day") -> now.minusDays(amount)
+            unit.startsWith("week") -> now.minusWeeks(amount)
+            unit.startsWith("month") -> now.minusMonths(amount)
+            else -> now.minusYears(amount)
+        }
+        return cutoff.toInstant().toEpochMilli()
+    }
+
     private fun matchString(actual: String, op: SmartRuleOperator, query: String): Boolean {
         val q = query.trim()
         if (q.isEmpty()) return true

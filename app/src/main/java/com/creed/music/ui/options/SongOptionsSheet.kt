@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.outlined.AddToQueue
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Star
@@ -239,6 +240,16 @@ fun GlobalSongOptionsSheet() {
                 onClick = {
                     PlayerManager.playNext(listOf(song))
                     Toast.makeText(context, "Playing Next", Toast.LENGTH_SHORT).show()
+                    SongMenuManager.dismiss()
+                }
+            )
+            // 3b. Add to Queue
+            SongOptionMenuItem(
+                icon = Icons.Outlined.AddToQueue,
+                label = "Add to Queue",
+                onClick = {
+                    PlayerManager.addToQueue(listOf(song))
+                    Toast.makeText(context, "Added to Queue", Toast.LENGTH_SHORT).show()
                     SongMenuManager.dismiss()
                 }
             )
