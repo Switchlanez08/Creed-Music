@@ -102,6 +102,7 @@ data class JellyfinAlbumDetail(
     val losslessLabel: String? = null,
     val isExplicit: Boolean = false,
     val isFavorite: Boolean = false,
+    val isEssential: Boolean = false,
     val description: String,
     val imageUrl: String?,
     val releaseDateText: String? = null,
@@ -267,6 +268,20 @@ object JellyfinManager {
     // Screens read this so they redraw whenever a favourite changes
     var favoriteVersion by androidx.compose.runtime.mutableIntStateOf(0)
         private set
+
+    // Screens read this so they redraw whenever an album's Essential tag changes
+    var essentialVersion by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    fun isAlbumEssentialOverride(albumId: UUID, defaultEssential: Boolean): Boolean {
+        val override = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.getString("album_essential_override_$albumId", null)
+        return when (override) {
+            "true" -> true
+            "false" -> false
+            else -> defaultEssential
+        }
+    }
 
     private fun setLocalFavorite(itemId: UUID, isFav: Boolean) {
         if (isFav) favoriteTrackIds.add(itemId) else favoriteTrackIds.remove(itemId)
@@ -1536,7 +1551,13 @@ object JellyfinManager {
         return tagGenres.ifEmpty { item.genres.orEmpty() }
     }
 
-    internal fun resolveIsEssential(tags: List<String>?): Boolean {
+    internal fun resolveIsEssential(tags: List<String>?, itemId: UUID? = null): Boolean {
+        if (itemId != null) {
+            val localOverride = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                ?.getString("album_essential_override_$itemId", null)
+            if (localOverride == "true") return true
+            if (localOverride == "false") return false
+        }
         if (tags.isNullOrEmpty()) return false
         return tags.any { tag ->
             tag.equals("Essential", ignoreCase = true) ||
@@ -1853,7 +1874,8 @@ object JellyfinManager {
                     summaryText = summaryText,
                     copyrightText = copyrightText,
                     tracks = tracks,
-                    isFavorite = albumDto.userData?.isFavorite == true
+                    isFavorite = albumDto.userData?.isFavorite == true,
+                    isEssential = resolveIsEssential(albumDto.tags, albumDto.id)
                 )
             } catch (e: Throwable) {
                 android.util.Log.e("JellyfinManager", "Error fetching core album details", e)
@@ -2081,6 +2103,7 @@ object JellyfinManager {
                     copyrightText = copyrightText,
                     tracks = tracks,
                     isFavorite = albumDto.userData?.isFavorite == true,
+                    isEssential = resolveIsEssential(albumDto.tags, albumDto.id),
                     musicVideos = albumMusicVideos,
                     moreByArtist = moreByArtist
                 )
@@ -2977,7 +3000,7 @@ object JellyfinManager {
                             artist = yearSuffix.ifEmpty { item.albumArtist ?: resolvedName },
                             imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
                             isFavorite = item.userData?.isFavorite == true,
-                            isEssential = resolveIsEssential(tags),
+                            isEssential = resolveIsEssential(tags, item.id),
                             isExplicit = resolveIsExplicit(item),
                             overview = item.overview ?: "",
                             releaseCategory = category
@@ -3221,7 +3244,7 @@ object JellyfinManager {
                             artist = yearSuffix.ifEmpty { item.albumArtist ?: resolvedName },
                             imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
                             isFavorite = item.userData?.isFavorite == true,
-                            isEssential = resolveIsEssential(tags),
+                            isEssential = resolveIsEssential(tags, item.id),
                             isExplicit = resolveIsExplicit(item),
                             overview = item.overview ?: "",
                             releaseCategory = category
@@ -3655,6 +3678,105 @@ object JellyfinManager {
         setFavorite(itemId, !isTrackFavorite(itemId))
         return isTrackFavorite(itemId)
     }
+
+    suspend fun toggleAlbumEssential(albumId: UUID, makeEssential: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            val currentApi = api ?: return@withContext false
+            val currentUserId = userId ?: return@withContext false
+            val baseUrl = currentApi.baseUrl?.trimEnd('/') ?: return@withContext false
+            val token = currentApi.accessToken ?: return@withContext false
+            val authHeader = buildMediaBrowserAuthHeader(token)
+
+            // Save local override immediately so UI & caches reflect the toggle even on non-admin accounts
+            appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
+                putString("album_essential_override_$albumId", makeEssential.toString())
+            }
+
+            essentialVersion++
+
+            var artistIdToInvalidate: UUID? = null
+            var artistNameToInvalidate: String? = null
+            var genresToInvalidate: List<String> = emptyList()
+
+            val serverOk = runCatching {
+                val getConn = (java.net.URL("$baseUrl/Items/$albumId?userId=$currentUserId").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("X-Emby-Token", token)
+                    setRequestProperty("Authorization", authHeader)
+                    setRequestProperty("Accept", "application/json")
+                }
+                val itemJson = if (getConn.responseCode in 200..299) {
+                    org.json.JSONObject(getConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                } else null
+                getConn.disconnect()
+
+                if (itemJson == null) return@runCatching false
+
+                artistNameToInvalidate = itemJson.optString("AlbumArtist").takeIf { it.isNotBlank() }
+                val albumArtistsArr = itemJson.optJSONArray("AlbumArtists")
+                if (albumArtistsArr != null && albumArtistsArr.length() > 0) {
+                    val firstArtist = albumArtistsArr.optJSONObject(0)
+                    val rawArtistId = firstArtist?.optString("Id").orEmpty()
+                    artistIdToInvalidate = runCatching { UUID.fromString(rawArtistId) }.getOrNull()
+                    if (artistNameToInvalidate == null) {
+                        artistNameToInvalidate = firstArtist?.optString("Name")?.takeIf { it.isNotBlank() }
+                    }
+                }
+
+                val existingTagsArr = itemJson.optJSONArray("Tags") ?: org.json.JSONArray()
+                val keptTags = mutableListOf<String>()
+                for (i in 0 until existingTagsArr.length()) {
+                    val t = existingTagsArr.optString(i)
+                    val isEssentialTag = t.equals("Essential", ignoreCase = true) ||
+                            t.equals("Essentials", ignoreCase = true) ||
+                            t.startsWith("ESSENTIAL:", ignoreCase = true) ||
+                            t.startsWith("ESSENTIAL=", ignoreCase = true)
+                    if (t.isNotBlank() && !isEssentialTag) {
+                        keptTags.add(t)
+                    }
+                }
+                if (makeEssential) {
+                    keptTags.add("Essential")
+                }
+                genresToInvalidate = extractTagGenres(keptTags)
+
+                itemJson.put("Tags", org.json.JSONArray(keptTags))
+
+                val updateBytes = itemJson.toString().toByteArray(Charsets.UTF_8)
+                val updateConn = (java.net.URL("$baseUrl/Items/$albumId").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("X-Emby-Token", token)
+                    setRequestProperty("Authorization", authHeader)
+                    setRequestProperty("Content-Type", "application/json")
+                    setFixedLengthStreamingMode(updateBytes.size)
+                    doOutput = true
+                }
+                updateConn.outputStream.use { it.write(updateBytes) }
+                val code = updateConn.responseCode
+                if (code !in 200..299) {
+                    val err = updateConn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    android.util.Log.w("JellyfinManager", "toggleAlbumEssential HTTP $code: $err")
+                }
+                updateConn.disconnect()
+                code in 200..299
+            }.getOrDefault(false)
+
+            // Keep local override in SharedPreferences so in-memory screens stay synced with essentialVersion
+
+            // Invalidate cached snapshots so AlbumDetail, ArtistDetail, and GenreDetail pick up the change
+            LocalSnapshotCache.invalidate("album_detail_$albumId")
+            artistIdToInvalidate?.let { LocalSnapshotCache.invalidate("artist_detail_v4_$it") }
+            artistNameToInvalidate?.let { LocalSnapshotCache.invalidate("artist_detail_v4_${it.lowercase().trim()}") }
+            genresToInvalidate.forEach { g ->
+                LocalSnapshotCache.invalidate("genre_detail_v8_${g.lowercase().trim()}")
+            }
+            SmartPlaylistEvaluator.clearCache()
+            true
+        }
 
     suspend fun getNewTabContent(
         forceNetwork: Boolean = false
@@ -4090,7 +4212,7 @@ object JellyfinManager {
                                     tag.equals("ESSENTIAL=$genreName", ignoreCase = true)
                         } == true
                         val inGenre = matchesGenreTag(item) || item.id in trackGenreAlbumIds
-                        hasGenreSpecificEssential || (inGenre && resolveIsEssential(item.tags))
+                        hasGenreSpecificEssential || (inGenre && resolveIsEssential(item.tags, item.id))
                     }
 
                 val essentialAlbums = taggedEssentialItems.map { mapDtoToAlbum(it) }

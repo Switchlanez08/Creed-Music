@@ -18,10 +18,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -58,7 +60,9 @@ data class AlbumMenuTarget(
     val genre: String = "Music",
     val isExplicit: Boolean = false,
     val isFavorite: Boolean = false,
-    val onFavoriteChanged: ((Boolean) -> Unit)? = null
+    val isEssential: Boolean = false,
+    val onFavoriteChanged: ((Boolean) -> Unit)? = null,
+    val onEssentialChanged: ((Boolean) -> Unit)? = null
 )
 
 object AlbumMenuManager {
@@ -76,7 +80,8 @@ object AlbumMenuManager {
             imageUrl = album.imageUrl,
             coverColor = coverColor,
             isExplicit = album.isExplicit,
-            isFavorite = album.isFavorite
+            isFavorite = album.isFavorite,
+            isEssential = album.isEssential
         )
     }
 
@@ -95,6 +100,7 @@ fun GlobalAlbumOptionsSheet() {
 
     var loadedDetail by remember(album.id, album.title) { mutableStateOf<JellyfinAlbumDetail?>(null) }
     var isFavorite by remember(album.id, album.title) { mutableStateOf(album.isFavorite) }
+    var isEssential by remember(album.id, album.title) { mutableStateOf(album.isEssential) }
 
     LaunchedEffect(album.id) {
         if (album.id != null) {
@@ -102,6 +108,7 @@ fun GlobalAlbumOptionsSheet() {
             if (detail != null) {
                 loadedDetail = detail
                 isFavorite = detail.isFavorite
+                isEssential = detail.isEssential
             }
         }
     }
@@ -330,6 +337,34 @@ fun GlobalAlbumOptionsSheet() {
                                     if (newState) "Added to Favourites" else "Removed from Favourites",
                                     Toast.LENGTH_SHORT
                                 ).show()
+                            }
+                        }
+                    }
+                    AlbumMenuManager.dismiss()
+                }
+            )
+            GlobalAlbumMenuItem(
+                icon = if (isEssential) Icons.Filled.Verified else Icons.Outlined.Verified,
+                label = if (isEssential) "Essential Album" else "Mark as Essential",
+                iconTint = if (isEssential) colors.accent else colors.ink,
+                onClick = {
+                    val targetId = loadedDetail?.id ?: album.id
+                    if (targetId != null) {
+                        val newState = !isEssential
+                        isEssential = newState
+                        album.onEssentialChanged?.invoke(newState)
+                        JellyfinManager.appScope.launch {
+                            val success = JellyfinManager.toggleAlbumEssential(targetId, newState)
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                if (success) {
+                                    Toast.makeText(
+                                        context,
+                                        if (newState) "Marked as Essential Album" else "Removed from Essential Albums",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    Toast.makeText(context, "Could not update Essential tag", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     }

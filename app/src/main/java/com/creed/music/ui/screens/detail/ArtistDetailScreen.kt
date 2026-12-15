@@ -204,13 +204,17 @@ fun ArtistDetailScreen(
     val topSongs = remember(rawTopSongs, downloadedOnly, DownloadManager.trackStates.size) {
         if (downloadedOnly) rawTopSongs.filter { DownloadManager.isDownloaded(it.id) } else rawTopSongs
     }
+    val essentialTick = JellyfinManager.essentialVersion
     val rawArtistAlbums = detail?.albums ?: emptyList()
-    val artistAlbums = remember(rawArtistAlbums, topSongs, downloadedOnly) {
-        if (downloadedOnly) {
+    val artistAlbums = remember(rawArtistAlbums, topSongs, downloadedOnly, essentialTick) {
+        val filtered = if (downloadedOnly) {
             val downloadedAlbumNames = topSongs.map { it.albumTitle.trim().lowercase() }.toSet()
             rawArtistAlbums.filter { it.title.trim().lowercase() in downloadedAlbumNames }
         } else {
             rawArtistAlbums
+        }
+        filtered.map { alb ->
+            alb.copy(isEssential = JellyfinManager.isAlbumEssentialOverride(alb.id, alb.isEssential))
         }
     }
     val favouriteAlbums = artistAlbums.filter { it.isEssential }
