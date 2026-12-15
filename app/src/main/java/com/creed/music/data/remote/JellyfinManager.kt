@@ -14,6 +14,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.math.pow
@@ -244,8 +245,15 @@ data class JellyfinHomeTopPick(
     val songCount: Int,
     val isFirst: Boolean
 
-)object JellyfinManager {
+)
+
+object JellyfinManager {
     private var jellyfin: Jellyfin? = null
+    val appScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    private val playlistSyncLocks = java.util.concurrent.ConcurrentHashMap<UUID, kotlinx.coroutines.sync.Mutex>()
+
+    private fun lockForPlaylist(playlistId: UUID): kotlinx.coroutines.sync.Mutex =
+        playlistSyncLocks.computeIfAbsent(playlistId) { kotlinx.coroutines.sync.Mutex() }
     private val favoriteTrackIds: MutableSet<UUID> =
         java.util.Collections.synchronizedSet(mutableSetOf<UUID>())
     private val pendingFavoriteWrites: MutableSet<UUID> =
@@ -542,6 +550,589 @@ data class JellyfinHomeTopPick(
                 audioDetailsCache[itemId] = pair
                 pair
             }.getOrNull()
+        }
+
+    suspend fun fetchAllTrackSmartMetadata(): Map<String, SmartPlaylistEvaluator.TrackRemoteMeta> =
+        withContext(Dispatchers.IO) {
+            val currentApi = api ?: return@withContext emptyMap()
+            val currentUserId = userId ?: return@withContext emptyMap()
+            runCatching {
+                val out = HashMap<String, SmartPlaylistEvaluator.TrackRemoteMeta>(2048)
+                var startIndex = 0
+                val pageSize = 2000
+
+                // Also fetch album years/genres/tags as fallback for tracks
+                val albumsDeferred = async { runCatching {
+                    currentApi.get<BaseItemDtoQueryResult>(
+                        pathTemplate = "/Users/$currentUserId/Items",
+                        queryParameters = mapOf(
+                            "IncludeItemTypes" to BaseItemKind.MUSIC_ALBUM.serialName,
+                            "Recursive" to "true",
+                            "Fields" to "Genres,Tags",
+                            "EnableImages" to "false",
+                            "Limit" to "5000"
+                        )
+                    ).content.items.associate { alb ->
+                        alb.id.toString().lowercase() to Triple(
+                            alb.productionYear,
+                            resolveItemGenres(alb).joinToString(", "),
+                            alb.tags.orEmpty()
+                        )
+                    }
+                }.getOrDefault(emptyMap()) }
+
+                while (true) {
+                    val res = currentApi.get<BaseItemDtoQueryResult>(
+                        pathTemplate = "/Users/$currentUserId/Items",
+                        queryParameters = mapOf(
+                            "IncludeItemTypes" to BaseItemKind.AUDIO.serialName,
+                            "Recursive" to "true",
+                            "EnableUserData" to "true",
+                            "Fields" to "Genres,Tags,DateCreated,UserData",
+                            "EnableImages" to "false",
+                            "StartIndex" to startIndex.toString(),
+                            "Limit" to pageSize.toString(),
+                            "EnableTotalRecordCount" to "true"
+                        )
+                    ).content
+
+                    val albumMetaById = albumsDeferred.await()
+                    for (item in res.items) {
+                        val albFallback = item.albumId?.toString()?.lowercase()?.let { albumMetaById[it] }
+                        val resolvedYear = item.productionYear ?: albFallback?.first
+                        val trackGenres = resolveItemGenres(item).joinToString(", ")
+                        val resolvedGenres = trackGenres.ifBlank { albFallback?.second.orEmpty() }
+                        val mergedTags = (item.tags.orEmpty() + albFallback?.third.orEmpty()).distinct()
+                        val isFav = item.userData?.isFavorite == true
+                        val playCount = item.userData?.playCount ?: 0
+                        val lastPlayedEpoch = item.userData?.lastPlayedDate
+                            ?.atZone(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli() ?: 0L
+                        val dateCreatedEpoch = item.dateCreated
+                            ?.atZone(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli() ?: 0L
+
+                        out[item.id.toString().lowercase()] = SmartPlaylistEvaluator.TrackRemoteMeta(
+                            year = resolvedYear,
+                            genresText = resolvedGenres,
+                            isFavorite = isFav,
+                            tags = mergedTags,
+                            playCount = playCount,
+                            lastPlayedEpoch = lastPlayedEpoch,
+                            dateCreatedEpoch = dateCreatedEpoch,
+                            durationTicks = item.runTimeTicks ?: 0L
+                        )
+                    }
+
+                    if (res.items.isEmpty() || (res.totalRecordCount > 0 && out.size >= res.totalRecordCount)) {
+                        break
+                    }
+                    startIndex += res.items.size
+                }
+                out
+            }.getOrDefault(emptyMap())
+        }
+
+    suspend fun createOrUpdateUserPlaylist(
+        context: Context,
+        existingId: UUID? = null,
+        name: String,
+        description: String,
+        tags: List<String>,
+        coverUri: android.net.Uri?,
+        coverUrl: String?,
+        smartConfig: SmartPlaylistConfig?
+    ): JellyfinPlaylist? = withContext(Dispatchers.IO) {
+        val currentApi = api ?: return@withContext null
+        val currentUserId = userId ?: return@withContext null
+        val baseUrl = currentApi.baseUrl?.trimEnd('/') ?: return@withContext null
+        val token = currentApi.accessToken ?: return@withContext null
+
+        runCatching {
+            val matchedTracks = if (smartConfig != null) {
+                SmartPlaylistEvaluator.evaluateLocalTracks(smartConfig)
+            } else {
+                emptyList()
+            }
+
+            // 1. Create user-scoped playlist (private to currentUserId on Jellyfin)
+            val playlistId: UUID = if (existingId != null) {
+                existingId
+            } else {
+                val initialTrackIds = matchedTracks.take(100).map { it.id }
+                val createBody = org.json.JSONObject().apply {
+                    put("Name", name)
+                    put("UserId", currentUserId.toString())
+                    put("MediaType", "Audio")
+                    put("IsPublic", false)
+                    if (initialTrackIds.isNotEmpty()) {
+                        put("Ids", org.json.JSONArray(initialTrackIds))
+                    }
+                }.toString()
+
+                val createBytes = createBody.toByteArray(Charsets.UTF_8)
+                val conn = (java.net.URL("$baseUrl/Playlists").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    val authHeader = buildMediaBrowserAuthHeader(token)
+                    setRequestProperty("X-Emby-Token", token)
+                    setRequestProperty("Authorization", authHeader)
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "application/json")
+                    setFixedLengthStreamingMode(createBytes.size)
+                    doOutput = true
+                }
+                conn.outputStream.use { it.write(createBytes) }
+                val code = conn.responseCode
+                val respBody = if (code in 200..299) {
+                    conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                } else {
+                    val err = conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    android.util.Log.e("JellyfinManager", "Create playlist failed HTTP $code: $err")
+                    null
+                }
+                conn.disconnect()
+                if (respBody.isNullOrBlank()) return@withContext null
+                val rawId = org.json.JSONObject(respBody).optString("Id").trim()
+                val dashedId = if (rawId.length == 32 && !rawId.contains("-")) {
+                    "${rawId.substring(0, 8)}-${rawId.substring(8, 12)}-${rawId.substring(12, 16)}-${rawId.substring(16, 20)}-${rawId.substring(20)}"
+                } else {
+                    rawId
+                }
+                UUID.fromString(dashedId)
+            }
+
+            // Read image bytes while the contentResolver URI permission is still active
+            val rawImageBytes: ByteArray? = when {
+                coverUri != null -> {
+                    context.contentResolver.openInputStream(coverUri)?.use { it.readBytes() }
+                }
+                !coverUrl.isNullOrBlank() -> {
+                    var currentUrl = coverUrl
+                    var downloaded: ByteArray? = null
+                    repeat(4) {
+                        if (downloaded != null) return@repeat
+                        val dlConn = (java.net.URL(currentUrl).openConnection() as java.net.HttpURLConnection).apply {
+                            instanceFollowRedirects = true
+                            requestMethod = "GET"
+                            setRequestProperty("User-Agent", "CreedMusic/1.1.0")
+                            connectTimeout = 8000
+                            readTimeout = 8000
+                        }
+                        val code = dlConn.responseCode
+                        if (code in 300..399) {
+                            val loc = dlConn.getHeaderField("Location")
+                            dlConn.disconnect()
+                            if (!loc.isNullOrBlank()) {
+                                currentUrl = java.net.URL(java.net.URL(currentUrl), loc).toString()
+                            }
+                        } else {
+                            if (code in 200..299) {
+                                downloaded = dlConn.inputStream.use { it.readBytes() }
+                            }
+                            dlConn.disconnect()
+                        }
+                    }
+                    downloaded
+                }
+                else -> null
+            }
+
+            // Save a uniquely named local cover file so Coil never serves a stale file:// cache entry
+            val localCoverFile = if (rawImageBytes != null && rawImageBytes.isNotEmpty()) {
+                runCatching {
+                    val dir = java.io.File(context.applicationContext.filesDir, "playlist_covers").apply { mkdirs() }
+                    dir.listFiles { f -> f.name.startsWith("$playlistId") }?.forEach { it.delete() }
+                    val file = java.io.File(dir, "${playlistId}_${System.currentTimeMillis()}.jpg")
+                    val bmp = android.graphics.BitmapFactory.decodeByteArray(rawImageBytes, 0, rawImageBytes.size)
+                    if (bmp != null) {
+                        file.outputStream().use { out -> bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out) }
+                        bmp.recycle()
+                    } else {
+                        file.writeBytes(rawImageBytes)
+                    }
+                    file
+                }.getOrNull()
+            } else null
+
+            val immediateImageUrl = localCoverFile?.let { android.net.Uri.fromFile(it).toString() }
+                ?: localCoverUrl(playlistId)
+                ?: "$baseUrl/Items/$playlistId/Images/Primary?api_key=$token&tag=${System.currentTimeMillis()}"
+
+            saveLocalPlaylistConfig(playlistId, description, tags, smartConfig)
+
+            val immediateTracks = if (smartConfig != null) {
+                matchedTracks.mapNotNull { entity ->
+                    runCatching {
+                        PlayingTrack(
+                            id = UUID.fromString(entity.id),
+                            title = entity.title,
+                            artist = entity.artist,
+                            albumTitle = entity.albumTitle,
+                            albumId = entity.albumId.takeIf { it.isNotBlank() }?.let { UUID.fromString(it) },
+                            discNumber = entity.discNumber,
+                            trackNumber = entity.trackNumber,
+                            imageUrl = entity.imageUrl,
+                            isLossless = entity.isLossless,
+                            losslessLabel = entity.losslessLabel,
+                            isExplicit = entity.isExplicit
+                        )
+                    }.getOrNull()
+                }
+            } else if (existingId != null) {
+                getPlaylistDetails(existingId, forceNetwork = false)?.tracks.orEmpty()
+            } else {
+                emptyList()
+            }
+
+            // Await server writes under per-playlist lock so reloadNonce never races with an in-flight save
+            lockForPlaylist(playlistId).withLock {
+                val fullOverview = SmartPlaylistSerializer.attachMetadata(description, smartConfig)
+                val getConn = (java.net.URL("$baseUrl/Items/$playlistId?userId=$currentUserId").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("X-Emby-Token", token)
+                    setRequestProperty("Authorization", buildMediaBrowserAuthHeader(token))
+                    setRequestProperty("Accept", "application/json")
+                }
+                val itemJson = if (getConn.responseCode in 200..299) {
+                    org.json.JSONObject(getConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                } else null
+                getConn.disconnect()
+
+                if (itemJson != null) {
+                    val existingTagsArr = itemJson.optJSONArray("Tags") ?: org.json.JSONArray()
+                    val keptTags = mutableListOf<String>()
+                    for (i in 0 until existingTagsArr.length()) {
+                        val t = existingTagsArr.optString(i)
+                        val isManagedTag = t.equals("TPFY", true) ||
+                                t.equals("MOOD", true) ||
+                                t.equals("SARS", true) ||
+                                t.startsWith("ARTIST:", true) ||
+                                t.startsWith("ARTIST=", true) ||
+                                t.startsWith("GENRE:", true) ||
+                                t.startsWith("GENRE=", true)
+                        if (t.isNotBlank() && !isManagedTag) {
+                            keptTags.add(t)
+                        }
+                    }
+                    val mergedTags = (keptTags + tags).distinct()
+                    itemJson.put("Name", name)
+                    itemJson.put("Overview", fullOverview)
+                    itemJson.put("Tags", org.json.JSONArray(mergedTags))
+
+                    val updateBytes = itemJson.toString().toByteArray(Charsets.UTF_8)
+                    val updateConn = (java.net.URL("$baseUrl/Items/$playlistId").openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 8000
+                        readTimeout = 8000
+                        val authHeader = buildMediaBrowserAuthHeader(token)
+                        setRequestProperty("X-Emby-Token", token)
+                        setRequestProperty("Authorization", authHeader)
+                        setRequestProperty("Content-Type", "application/json")
+                        setFixedLengthStreamingMode(updateBytes.size)
+                        doOutput = true
+                    }
+                    updateConn.outputStream.use { it.write(updateBytes) }
+                    updateConn.responseCode
+                    updateConn.disconnect()
+                }
+
+                if (smartConfig != null && (existingId != null || matchedTracks.size > 100)) {
+                    syncPlaylistItemsOnServer(playlistId, matchedTracks.map { it.id })
+                }
+
+                if (localCoverFile != null && localCoverFile.exists()) {
+                    val jpegBytes = localCoverFile.readBytes()
+                    val base64Bytes = android.util.Base64.encodeToString(jpegBytes, android.util.Base64.NO_WRAP)
+                        .toByteArray(Charsets.UTF_8)
+                    val imgConn = (java.net.URL("$baseUrl/Items/$playlistId/Images/Primary").openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 8000
+                        readTimeout = 8000
+                        val authHeader = buildMediaBrowserAuthHeader(token)
+                        setRequestProperty("X-Emby-Token", token)
+                        setRequestProperty("Authorization", authHeader)
+                        setRequestProperty("Content-Type", "image/jpeg")
+                        setRequestProperty("Accept", "*/*")
+                        setFixedLengthStreamingMode(base64Bytes.size)
+                        doOutput = true
+                    }
+                    imgConn.outputStream.use { it.write(base64Bytes) }
+                    val imgCode = imgConn.responseCode
+                    if (imgCode !in 200..299) {
+                        android.util.Log.e("JellyfinManager", "Cover upload failed HTTP $imgCode")
+                    }
+                    imgConn.disconnect()
+                }
+
+                val immediateDetail = JellyfinPlaylistDetail(
+                    id = playlistId,
+                    title = name,
+                    imageUrl = immediateImageUrl,
+                    summaryText = "${immediateTracks.size} ${if (immediateTracks.size == 1) "song" else "songs"}",
+                    lastUpdatedText = "Just Updated",
+                    overview = SmartPlaylistSerializer.stripMetadata(description),
+                    tracks = immediateTracks
+                )
+                LocalSnapshotCache.write("playlist_detail_v3_$playlistId", immediateDetail)
+
+                appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    ?.edit {
+                        putLong("playlist_updated_$playlistId", System.currentTimeMillis())
+                        putInt("smart_pl_sync_ver_$playlistId", LibrarySyncManager.syncVersion)
+                    }
+
+                val resultPlaylist = JellyfinPlaylist(
+                    id = playlistId,
+                    title = name,
+                    songCount = immediateTracks.size,
+                    imageUrl = immediateImageUrl
+                )
+                if (LibrarySyncManager.isReady()) {
+                    val dao = LibrarySyncManager.dao()
+                    val newEntity = PlaylistEntity(
+                        id = playlistId.toString(),
+                        title = name,
+                        songCount = immediateTracks.size,
+                        imageUrl = immediateImageUrl
+                    )
+                    if (dao.getAllPlaylistsOnce().isNotEmpty()) {
+                        dao.upsertPlaylists(listOf(newEntity))
+                    } else {
+                        val others = getPlaylists(forceNetwork = true)
+                        dao.upsertPlaylists(
+                            (others.filterNot { it.id == playlistId }.map {
+                                PlaylistEntity(
+                                    id = it.id.toString(),
+                                    title = it.title,
+                                    songCount = it.songCount,
+                                    imageUrl = it.imageUrl
+                                )
+                            } + newEntity)
+                        )
+                    }
+                    LibrarySyncManager.notifyPlaylistsChanged()
+                }
+
+                if (tags.any { it.equals("TPFY", true) }) LocalSnapshotCache.invalidate("home_top_picks")
+                if (tags.any { it.equals("MOOD", true) }) LocalSnapshotCache.invalidate("home_mood_playlists")
+                if (tags.any { it.equals("SARS", true) }) LocalSnapshotCache.invalidate("home_new_releases_release_date_20")
+                extractTagGenres(tags).forEach { g ->
+                    LocalSnapshotCache.invalidate("genre_detail_v8_${g.lowercase().trim()}")
+                }
+
+                resultPlaylist
+            }
+        }.onFailure { e ->
+            android.util.Log.e("JellyfinManager", "createOrUpdateUserPlaylist failed", e)
+        }.getOrNull()
+    }
+
+    private fun saveLocalPlaylistConfig(
+        playlistId: UUID,
+        description: String,
+        tags: List<String>,
+        smartConfig: SmartPlaylistConfig?
+    ) {
+        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
+            putString("smart_pl_desc_$playlistId", description)
+            putStringSet("smart_pl_tags_$playlistId", tags.toSet())
+            if (smartConfig != null) {
+                putString("smart_pl_raw_overview_$playlistId", SmartPlaylistSerializer.attachMetadata(description, smartConfig))
+            } else {
+                remove("smart_pl_raw_overview_$playlistId")
+            }
+        }
+    }
+
+    private fun readLocalPlaylistConfig(playlistId: UUID): Triple<String, List<String>, SmartPlaylistConfig?>? {
+        val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) ?: return null
+        val raw = prefs.getString("smart_pl_raw_overview_$playlistId", null)
+        val desc = prefs.getString("smart_pl_desc_$playlistId", null)
+        val tags = prefs.getStringSet("smart_pl_tags_$playlistId", null)?.toList()
+        if (raw == null && desc == null && tags == null) return null
+        val config = SmartPlaylistSerializer.extractConfig(raw)
+        val cleanDesc = desc ?: SmartPlaylistSerializer.stripMetadata(raw)
+        return Triple(cleanDesc, tags.orEmpty(), config)
+    }
+
+    private suspend fun syncPlaylistItemsOnServer(playlistId: UUID, desiredTrackIds: List<String>): Boolean {
+        val currentApi = api ?: return false
+        val currentUserId = userId ?: return false
+        val baseUrl = currentApi.baseUrl?.trimEnd('/') ?: return false
+        val token = currentApi.accessToken ?: return false
+        val authHeader = buildMediaBrowserAuthHeader(token)
+
+        val currentItems = try {
+            currentApi.get<BaseItemDtoQueryResult>(
+                pathTemplate = "/Playlists/$playlistId/Items",
+                queryParameters = mapOf("UserId" to currentUserId.toString())
+            ).content.items
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            return false
+        }
+
+        val currentEntryIds = currentItems.mapNotNull { it.playlistItemId }
+        for (chunk in currentEntryIds.chunked(100)) {
+            val delOk = try {
+                val delConn = (java.net.URL("$baseUrl/Playlists/$playlistId/Items?EntryIds=${chunk.joinToString(",")}").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "DELETE"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("X-Emby-Token", token)
+                    setRequestProperty("Authorization", authHeader)
+                }
+                val code = delConn.responseCode
+                delConn.disconnect()
+                code in 200..299
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                false
+            }
+            if (!delOk) return false
+        }
+
+        for (chunk in desiredTrackIds.chunked(100)) {
+            val addOk = try {
+                val addConn = (java.net.URL("$baseUrl/Playlists/$playlistId/Items?Ids=${chunk.joinToString(",")}&UserId=$currentUserId").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("X-Emby-Token", token)
+                    setRequestProperty("Authorization", authHeader)
+                    doOutput = true
+                    setFixedLengthStreamingMode(0)
+                }
+                val code = addConn.responseCode
+                addConn.disconnect()
+                code in 200..299
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                false
+            }
+            if (!addOk) return false
+        }
+        return true
+    }
+
+    suspend fun getPlaylistEditMetadata(playlistId: UUID): Triple<String, List<String>, SmartPlaylistConfig?>? =
+        withContext(Dispatchers.IO) {
+            val currentApi = api ?: return@withContext readLocalPlaylistConfig(playlistId)
+            val currentUserId = userId ?: return@withContext readLocalPlaylistConfig(playlistId)
+            val serverMeta = runCatching {
+                val dto = currentApi.get<org.jellyfin.sdk.model.api.BaseItemDto>(
+                    pathTemplate = "/Items/$playlistId",
+                    queryParameters = mapOf(
+                        "userId" to currentUserId.toString(),
+                        "Fields" to "Overview,Tags"
+                    )
+                ).content
+                val rawOverview = dto.overview ?: ""
+                val config = SmartPlaylistSerializer.extractConfig(rawOverview)
+                val cleanDesc = SmartPlaylistSerializer.stripMetadata(rawOverview)
+                Triple(cleanDesc, dto.tags.orEmpty(), config)
+            }.getOrNull()
+
+            val localFallback = readLocalPlaylistConfig(playlistId)
+            when {
+                serverMeta != null && serverMeta.third != null -> serverMeta
+                localFallback != null -> Triple(
+                    serverMeta?.first?.takeIf { it.isNotBlank() } ?: localFallback.first,
+                    (serverMeta?.second.orEmpty() + localFallback.second).distinct(),
+                    localFallback.third
+                )
+                else -> serverMeta
+            }
+        }
+
+    suspend fun refreshSmartPlaylistTracksIfNeeded(playlistId: UUID): Boolean =
+        appScope.async {
+            lockForPlaylist(playlistId).withLock {
+                val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val currentSyncVer = LibrarySyncManager.syncVersion
+                val lastEvaluatedSyncVer = prefs?.getInt("smart_pl_sync_ver_$playlistId", -1) ?: -1
+                if (lastEvaluatedSyncVer == currentSyncVer) return@withLock false
+
+                val meta = getPlaylistEditMetadata(playlistId) ?: return@withLock false
+                val config = meta.third ?: return@withLock false
+                val matched = try {
+                    SmartPlaylistEvaluator.evaluateLocalTracks(config)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.e("JellyfinManager", "Smart refresh skipped", e)
+                    return@withLock false
+                }
+                val synced = syncPlaylistItemsOnServer(playlistId, matched.map { it.id })
+                if (!synced) return@withLock false
+
+                prefs?.edit { putInt("smart_pl_sync_ver_$playlistId", currentSyncVer) }
+                LocalSnapshotCache.invalidate("playlist_detail_v3_$playlistId")
+                true
+            }
+        }.await()
+
+    suspend fun deletePlaylist(playlistId: UUID): Boolean =
+        withContext(Dispatchers.IO) {
+            val currentApi = api ?: return@withContext false
+            val baseUrl = currentApi.baseUrl?.trimEnd('/') ?: return@withContext false
+            val token = currentApi.accessToken ?: return@withContext false
+
+            val deletedOnServer = runCatching {
+                val conn = (java.net.URL("$baseUrl/Items/$playlistId").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "DELETE"
+                    val authHeader = buildMediaBrowserAuthHeader(token)
+                    setRequestProperty("X-Emby-Token", token)
+                    setRequestProperty("Authorization", authHeader)
+                    setRequestProperty("Accept", "*/*")
+                }
+                val code = conn.responseCode
+                if (code !in 200..299 && code != 404) {
+                    val err = conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    android.util.Log.e("JellyfinManager", "deletePlaylist HTTP $code: $err")
+                }
+                conn.disconnect()
+                code in 200..299 || code == 404
+            }.getOrDefault(false)
+
+            if (!deletedOnServer) return@withContext false
+
+            // Remove from local Room database, snapshot cache, prefs, and local cover file
+            if (LibrarySyncManager.isReady()) {
+                val dao = LibrarySyncManager.dao()
+                val remaining = dao.getAllPlaylistsOnce()
+                    .filterNot { it.id.equals(playlistId.toString(), ignoreCase = true) }
+                dao.clearAllPlaylists()
+                if (remaining.isNotEmpty()) {
+                    dao.upsertPlaylists(remaining)
+                }
+            }
+
+            appContext?.let { ctx ->
+                ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
+                    remove("playlist_updated_$playlistId")
+                    remove("smart_pl_sync_ver_$playlistId")
+                    remove("smart_pl_desc_$playlistId")
+                    remove("smart_pl_tags_$playlistId")
+                    remove("smart_pl_raw_overview_$playlistId")
+                }
+                runCatching {
+                    val dir = java.io.File(ctx.filesDir, "playlist_covers")
+                    dir.listFiles { f -> f.name.startsWith("$playlistId") }?.forEach { it.delete() }
+                }
+            }
+
+            LocalSnapshotCache.invalidate("playlist_detail_v3_$playlistId")
+            LocalSnapshotCache.invalidate("home_top_picks")
+            LocalSnapshotCache.invalidate("home_mood_playlists")
+            LocalSnapshotCache.invalidate("home_new_releases_release_date_20")
+            LibrarySyncManager.notifyPlaylistsChanged()
+            true
         }
 
     fun getCachedNormalizationMultiplier(itemId: UUID): Float? = normalizationCache[itemId]
@@ -1498,6 +2089,16 @@ data class JellyfinHomeTopPick(
                 null
             }
         }
+    /** Cover picked on this device. Preferred over the server image, which may be an auto collage. */
+    private fun localCoverUrl(playlistId: UUID): String? {
+        val ctx = appContext ?: return null
+        val dir = java.io.File(ctx.filesDir, "playlist_covers")
+        val file = dir.listFiles { f -> f.name.startsWith("$playlistId") && f.length() > 0L }
+            ?.maxByOrNull { it.lastModified() }
+            ?: return null
+        return android.net.Uri.fromFile(file).toString()
+    }
+
     suspend fun getPlaylists(forceNetwork: Boolean = false): List<JellyfinPlaylist> =
         withContext(Dispatchers.IO) {
             if (!forceNetwork && LibrarySyncManager.isReady()) {
@@ -1509,7 +2110,7 @@ data class JellyfinHomeTopPick(
                                 id = UUID.fromString(entity.id),
                                 title = entity.title,
                                 songCount = entity.songCount,
-                                imageUrl = entity.imageUrl
+                                imageUrl = localCoverUrl(UUID.fromString(entity.id)) ?: entity.imageUrl
                             )
                         }.getOrNull()
                     }
@@ -1535,20 +2136,22 @@ data class JellyfinHomeTopPick(
                 result.items
                     .filterNot { isHomeOnlyPlaylist(it.tags) }
                     .map { item ->
-                    val hasImage = !item.imageTags.isNullOrEmpty()
-                    val coverUrl = if (hasImage) {
-                        "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token"
-                    } else {
-                        null
-                    }
+                        val primaryTag = item.imageTags?.get(ImageType.PRIMARY)
+                        val coverUrl = if (primaryTag != null) {
+                            "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?tag=$primaryTag&api_key=$token"
+                        } else if (!item.imageTags.isNullOrEmpty()) {
+                            "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token"
+                        } else {
+                            null
+                        }
 
-                    JellyfinPlaylist(
-                        id = item.id,
-                        title = item.name ?: "Untitled Playlist",
-                        songCount = item.childCount ?: 0,
-                        imageUrl = coverUrl
-                    )
-                }
+                        JellyfinPlaylist(
+                            id = item.id,
+                            title = item.name ?: "Untitled Playlist",
+                            songCount = item.childCount ?: 0,
+                            imageUrl = localCoverUrl(item.id) ?: coverUrl
+                        )
+                    }
             } catch (e: Throwable) {
                 android.util.Log.e("JellyfinManager", "Error fetching playlists", e)
                 emptyList()
@@ -1624,11 +2227,14 @@ data class JellyfinHomeTopPick(
                     )
                 }
 
-                val hasImage = !playlistDto.imageTags.isNullOrEmpty()
-                val coverUrl = if (hasImage) {
-                    "${currentApi.baseUrl}/Items/${playlistDto.id}/Images/Primary?api_key=$token"
-                } else {
-                    playableTracks.firstOrNull()?.imageUrl
+                val primaryTag = playlistDto.imageTags?.get(ImageType.PRIMARY)
+                val coverUrl = when {
+                    primaryTag != null ->
+                        "${currentApi.baseUrl}/Items/${playlistDto.id}/Images/Primary?tag=$primaryTag&api_key=$token"
+                    !playlistDto.imageTags.isNullOrEmpty() ->
+                        "${currentApi.baseUrl}/Items/${playlistDto.id}/Images/Primary?api_key=$token"
+                    else ->
+                        playableTracks.firstOrNull()?.imageUrl
                 }
 
                 val totalSeconds = tracksResult.items.sumOf { (it.runTimeTicks ?: 0L) / 10_000_000L }
@@ -1682,10 +2288,10 @@ data class JellyfinHomeTopPick(
                 JellyfinPlaylistDetail(
                     id = playlistDto.id,
                     title = playlistDto.name ?: "Playlist",
-                    imageUrl = coverUrl,
+                    imageUrl = localCoverUrl(playlistDto.id) ?: coverUrl,
                     summaryText = summary,
                     lastUpdatedText = lastUpdatedText,
-                    overview = playlistDto.overview ?: "",
+                    overview = SmartPlaylistSerializer.stripMetadata(playlistDto.overview),
                     tracks = playableTracks
                 )
 
@@ -1941,11 +2547,12 @@ data class JellyfinHomeTopPick(
 
                     val localPlaylists = dao.searchPlaylistsLocal(cleanQuery).mapNotNull { entity ->
                         runCatching {
+                            val pid = UUID.fromString(entity.id)
                             JellyfinPlaylist(
-                                id = UUID.fromString(entity.id),
+                                id = pid,
                                 title = entity.title,
                                 songCount = entity.songCount,
-                                imageUrl = entity.imageUrl
+                                imageUrl = localCoverUrl(pid) ?: entity.imageUrl
                             )
                         }.getOrNull()
                     }
@@ -2037,14 +2644,14 @@ data class JellyfinHomeTopPick(
                     plRes.items
                         .filterNot { isHomeOnlyPlaylist(it.tags) }
                         .map { item ->
-                        val hasImage = !item.imageTags.isNullOrEmpty()
-                        JellyfinPlaylist(
-                            id = item.id,
-                            title = item.name ?: "Playlist",
-                            songCount = item.childCount ?: 0,
-                            imageUrl = if (hasImage) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null
-                        )
-                    }
+                            val hasImage = !item.imageTags.isNullOrEmpty()
+                            JellyfinPlaylist(
+                                id = item.id,
+                                title = item.name ?: "Playlist",
+                                songCount = item.childCount ?: 0,
+                                imageUrl = if (hasImage) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null
+                            )
+                        }
                 } else {
                     emptyList()
                 }
@@ -2459,7 +3066,8 @@ data class JellyfinHomeTopPick(
                                 id = item.id,
                                 title = item.name ?: "Playlist",
                                 songCount = item.childCount ?: 0,
-                                imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null
+                                imageUrl = localCoverUrl(item.id)
+                                    ?: if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null
                             )
                         }
                     val cachedArtistIds = if (LibrarySyncManager.isReady()) {
@@ -2717,13 +3325,19 @@ data class JellyfinHomeTopPick(
         primaryAlbumIds: Set<UUID>,
         genres: List<String>,
         forceNetwork: Boolean = false
-    ): JellyfinArtistExtras =
-        LocalSnapshotCache.getOrFetch(
+    ): JellyfinArtistExtras {
+        val extras = LocalSnapshotCache.getOrFetch(
             key = "artist_extras_v1_$resolvedId",
             forceNetwork = forceNetwork
         ) {
             fetchArtistExtrasFromNetwork(resolvedId, resolvedName, primaryAlbumIds, genres)
         } ?: JellyfinArtistExtras()
+        return extras.copy(
+            artistPlaylists = extras.artistPlaylists.map { pl ->
+                pl.copy(imageUrl = localCoverUrl(pl.id) ?: pl.imageUrl)
+            }
+        )
+    }
 
     private suspend fun fetchArtistExtrasFromNetwork(
         resolvedId: UUID,
@@ -2853,7 +3467,8 @@ data class JellyfinHomeTopPick(
                                 id = item.id,
                                 title = item.name ?: "Playlist",
                                 songCount = item.childCount ?: 0,
-                                imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null
+                                imageUrl = localCoverUrl(item.id)
+                                    ?: if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null
                             )
                         }
                 }.getOrDefault(emptyList())
@@ -2940,13 +3555,19 @@ data class JellyfinHomeTopPick(
         artistId: UUID?,
         artistName: String,
         forceNetwork: Boolean = false
-    ): JellyfinArtistDetail? =
-        LocalSnapshotCache.getOrFetch(
+    ): JellyfinArtistDetail? {
+        val detail = LocalSnapshotCache.getOrFetch(
             key = "artist_detail_v4_${artistId ?: artistName.lowercase().trim()}",
             forceNetwork = forceNetwork
         ) {
             fetchArtistDetailsFromNetwork(artistId, artistName)
-        }
+        } ?: return null
+        return detail.copy(
+            artistPlaylists = detail.artistPlaylists.map { pl ->
+                pl.copy(imageUrl = localCoverUrl(pl.id) ?: pl.imageUrl)
+            }
+        )
+    }
     suspend fun syncTrackFavoriteStatus(itemId: UUID): Boolean =
         withContext(Dispatchers.IO) {
             if (itemId in pendingFavoriteWrites) return@withContext (itemId in favoriteTrackIds)
@@ -3018,7 +3639,12 @@ data class JellyfinHomeTopPick(
 
                 android.util.Log.d("FavDebug", "setFavorite $itemId -> $isFavorite ok=$ok")
                 // If the server rejected it, undo the instant update
-                if (!ok) setLocalFavorite(itemId, !isFavorite) else recentFavoriteWrites[itemId] = System.currentTimeMillis()
+                if (!ok) {
+                    setLocalFavorite(itemId, !isFavorite)
+                } else {
+                    recentFavoriteWrites[itemId] = System.currentTimeMillis()
+                    SmartPlaylistEvaluator.clearCache()
+                }
                 ok
             } finally {
                 pendingFavoriteWrites.remove(itemId)
@@ -3032,13 +3658,21 @@ data class JellyfinHomeTopPick(
 
     suspend fun getNewTabContent(
         forceNetwork: Boolean = false
-    ): JellyfinNewTabContent =
-        LocalSnapshotCache.getOrFetch(
+    ): JellyfinNewTabContent {
+        val raw = LocalSnapshotCache.getOrFetch(
             key = "new_tab_content_release_date_v3",
             forceNetwork = forceNetwork
         ) {
             fetchNewTabContentFromNetwork()
         } ?: JellyfinNewTabContent(emptyList(), emptyList(), emptyList())
+
+        return raw.copy(
+            updatedPlaylists = raw.updatedPlaylists.map { item ->
+                val local = localCoverUrl(item.id)
+                if (local != null) item.copy(bannerUrl = local, squareCoverUrl = local) else item
+            }
+        )
+    }
 
     private suspend fun fetchNewTabContentFromNetwork(): JellyfinNewTabContent =
         withContext(Dispatchers.IO) {
@@ -3112,29 +3746,29 @@ data class JellyfinHomeTopPick(
                     .filterNot { isHomeOnlyPlaylist(it.tags) }
                     .take(15)
                     .map { item ->
-                    val primaryUrl = if (!item.imageTags.isNullOrEmpty()) {
-                        "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token"
-                    } else null
-                    val bannerUrl = if (!item.backdropImageTags.isNullOrEmpty()) {
-                        "${currentApi.baseUrl}/Items/${item.id}/Images/Backdrop/0?api_key=$token"
-                    } else primaryUrl
+                        val primaryUrl = if (!item.imageTags.isNullOrEmpty()) {
+                            "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token"
+                        } else null
+                        val bannerUrl = if (!item.backdropImageTags.isNullOrEmpty()) {
+                            "${currentApi.baseUrl}/Items/${item.id}/Images/Backdrop/0?api_key=$token"
+                        } else primaryUrl
 
-                    val rawGenre = item.genres?.firstOrNull() ?: "Playlist"
-                    val cleanSubtitle = rawGenre.replace(blockedCuratorPrefix, "", ignoreCase = true).trim()
-                        .ifEmpty { "Playlist" }
+                        val rawGenre = item.genres?.firstOrNull() ?: "Playlist"
+                        val cleanSubtitle = rawGenre.replace(blockedCuratorPrefix, "", ignoreCase = true).trim()
+                            .ifEmpty { "Playlist" }
 
-                    JellyfinNewBannerItem(
-                        id = item.id,
-                        eyebrow = "JUST UPDATED",
-                        title = item.name ?: "Playlist",
-                        subtitle = cleanSubtitle,
-                        caption = item.overview ?: "",
-                        bannerUrl = bannerUrl,
-                        squareCoverUrl = primaryUrl,
-                        isPlaylist = true,
-                        songCount = item.childCount ?: 0
-                    )
-                }
+                        JellyfinNewBannerItem(
+                            id = item.id,
+                            eyebrow = "JUST UPDATED",
+                            title = item.name ?: "Playlist",
+                            subtitle = cleanSubtitle,
+                            caption = item.overview ?: "",
+                            bannerUrl = bannerUrl,
+                            squareCoverUrl = primaryUrl,
+                            isPlaylist = true,
+                            songCount = item.childCount ?: 0
+                        )
+                    }
 
                 // 2. Best New Songs (Newest tracks tagged "Popular", shuffled randomly)
                 val songsRes = currentApi.get<BaseItemDtoQueryResult>(
@@ -3158,35 +3792,35 @@ data class JellyfinHomeTopPick(
                     .shuffled()
                     .take(16)
                     .map { item ->
-                    val source = item.mediaSources?.firstOrNull()
-                    val audioStream = source?.mediaStreams?.firstOrNull {
-                        it.type == org.jellyfin.sdk.model.api.MediaStreamType.AUDIO
-                    }
-                    val (lossless, qualityLabel) = formatAudioQuality(
-                        container = source?.container,
-                        codec = audioStream?.codec,
-                        profile = audioStream?.profile,
-                        channelLayout = audioStream?.channelLayout,
-                        channels = audioStream?.channels,
-                        bitDepth = audioStream?.bitDepth,
-                        sampleRate = audioStream?.sampleRate,
-                        bitRate = audioStream?.bitRate
-                    )
-                    val trackExplicit = resolveIsExplicit(item)
-                    val artId = item.albumId ?: item.id
-                    val artUrl = "${currentApi.baseUrl}/Items/$artId/Images/Primary?api_key=$token"
+                        val source = item.mediaSources?.firstOrNull()
+                        val audioStream = source?.mediaStreams?.firstOrNull {
+                            it.type == org.jellyfin.sdk.model.api.MediaStreamType.AUDIO
+                        }
+                        val (lossless, qualityLabel) = formatAudioQuality(
+                            container = source?.container,
+                            codec = audioStream?.codec,
+                            profile = audioStream?.profile,
+                            channelLayout = audioStream?.channelLayout,
+                            channels = audioStream?.channels,
+                            bitDepth = audioStream?.bitDepth,
+                            sampleRate = audioStream?.sampleRate,
+                            bitRate = audioStream?.bitRate
+                        )
+                        val trackExplicit = resolveIsExplicit(item)
+                        val artId = item.albumId ?: item.id
+                        val artUrl = "${currentApi.baseUrl}/Items/$artId/Images/Primary?api_key=$token"
 
-                    PlayingTrack(
-                        id = item.id,
-                        title = item.name ?: "Unknown Track",
-                        artist = formatArtistList(item.artists).ifEmpty { item.albumArtist ?: "Unknown Artist" },
-                        albumTitle = item.album ?: "Single",
-                        imageUrl = artUrl,
-                        isLossless = lossless,
-                        losslessLabel = qualityLabel,
-                        isExplicit = trackExplicit
-                    )
-                }
+                        PlayingTrack(
+                            id = item.id,
+                            title = item.name ?: "Unknown Track",
+                            artist = formatArtistList(item.artists).ifEmpty { item.albumArtist ?: "Unknown Artist" },
+                            albumTitle = item.album ?: "Single",
+                            imageUrl = artUrl,
+                            isLossless = lossless,
+                            losslessLabel = qualityLabel,
+                            isExplicit = trackExplicit
+                        )
+                    }
 
                 // 3. New This Week (Recently added albums)
                 val newThisWeek = recentAlbumsRes.items.map { item ->
@@ -3241,6 +3875,24 @@ data class JellyfinHomeTopPick(
                 JellyfinNewTabContent(emptyList(), emptyList(), emptyList())
             }
         }
+    private fun applyLocalCoversToBannerItems(items: List<JellyfinNewBannerItem>): List<JellyfinNewBannerItem> =
+        items.map { item ->
+            if (!item.isPlaylist) item
+            else {
+                val local = localCoverUrl(item.id)
+                if (local != null) item.copy(bannerUrl = local, squareCoverUrl = local) else item
+            }
+        }
+
+    private fun applyLocalCoversToGenreDetail(detail: JellyfinGenreDetail): JellyfinGenreDetail =
+        detail.copy(
+            featuredBanners = applyLocalCoversToBannerItems(detail.featuredBanners),
+            playlists = applyLocalCoversToBannerItems(detail.playlists),
+            artistPlaylists = applyLocalCoversToBannerItems(detail.artistPlaylists),
+            hitsByDecade = applyLocalCoversToBannerItems(detail.hitsByDecade),
+            hitsByYear = applyLocalCoversToBannerItems(detail.hitsByYear)
+        )
+
     suspend fun getGenreDetails(
         genreName: String,
         forceNetwork: Boolean = false
@@ -3252,10 +3904,10 @@ data class JellyfinHomeTopPick(
                 forceNetwork = false
             ) { null }
             if (cached != null && cached.essentialAlbums.isNotEmpty()) {
-                return cached
+                return applyLocalCoversToGenreDetail(cached)
             }
         }
-        return LocalSnapshotCache.getOrFetch(
+        val fetched = LocalSnapshotCache.getOrFetch(
             key = cacheKey,
             forceNetwork = true
         ) {
@@ -3272,6 +3924,7 @@ data class JellyfinHomeTopPick(
             hitsByDecade = emptyList(),
             hitsByYear = emptyList()
         )
+        return applyLocalCoversToGenreDetail(fetched)
     }
 
     private suspend fun fetchGenreDetailsFromNetwork(
@@ -3556,8 +4209,8 @@ data class JellyfinHomeTopPick(
                             id = item.id,
                             title = item.name ?: "Playlist",
                             subtitle = cleanSub,
-                            overview = item.overview ?: "",
-                            imageUrl = cardUrl,
+                            overview = SmartPlaylistSerializer.stripMetadata(item.overview),
+                            imageUrl = localCoverUrl(item.id) ?: cardUrl,
                             songCount = item.childCount ?: 0,
                             isFirst = false
                         )
@@ -3579,6 +4232,12 @@ data class JellyfinHomeTopPick(
         } ?: emptyList()
 
         return items
+            .map { pick ->
+                pick.copy(
+                    overview = SmartPlaylistSerializer.stripMetadata(pick.overview),
+                    imageUrl = localCoverUrl(pick.id) ?: pick.imageUrl
+                )
+            }
             .shuffled()
             .sortedByDescending { it.isFirst }
     }
@@ -3651,8 +4310,8 @@ data class JellyfinHomeTopPick(
                         id = item.id,
                         title = item.name ?: "Playlist",
                         subtitle = cleanGenre,
-                        overview = item.overview ?: "",
-                        imageUrl = cardUrl,
+                        overview = SmartPlaylistSerializer.stripMetadata(item.overview),
+                        imageUrl = localCoverUrl(item.id) ?: cardUrl,
                         songCount = item.childCount ?: 0,
                         isFirst = item.tags?.any { it.equals("1st", ignoreCase = true) } == true
                     )

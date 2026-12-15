@@ -62,6 +62,10 @@ object LocalSnapshotCache {
         return fresh
     }
 
+    fun invalidate(key: String) {
+        fileForKey(key)?.takeIf { it.exists() }?.delete()
+    }
+
     fun clearAll() {
         cacheDir?.listFiles()?.forEach { it.delete() }
     }

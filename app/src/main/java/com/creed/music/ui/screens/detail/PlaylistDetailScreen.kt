@@ -19,7 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -27,7 +30,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import java.util.UUID
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -74,15 +80,19 @@ import com.creed.music.ui.theme.LocalAppColors
 fun PlaylistDetailScreen(
     playlist: JellyfinPlaylist,
     downloadedOnly: Boolean = false,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    onArtistClick: (String, UUID?) -> Unit = { _, _ -> }
 ) {
     var detail by remember { mutableStateOf<JellyfinPlaylistDetail?>(null) }
     val colors = rememberDetailAdaptiveColors(detail?.imageUrl ?: playlist.imageUrl)
     var isLoading by remember { mutableStateOf(true) }
     var showFullNotesSheet by remember { mutableStateOf(false) }
+    var showEditDialog by remember { mutableStateOf(false) }
+    var editMetadata by remember { mutableStateOf<Triple<String, List<String>, SmartPlaylistConfig?>?>(null) }
+    var reloadNonce by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val context = LocalContext.current
 
-    LaunchedEffect(playlist.id, LibrarySyncManager.syncVersion) {
+    LaunchedEffect(playlist.id, LibrarySyncManager.syncVersion, reloadNonce) {
         val cached = JellyfinManager.getPlaylistDetails(playlist.id, forceNetwork = false)
         if (cached != null) {
             detail = cached
@@ -91,9 +101,23 @@ fun PlaylistDetailScreen(
             isLoading = true
         }
 
-        val fresh = JellyfinManager.getPlaylistDetails(playlist.id, forceNetwork = true)
-        if (fresh != null) {
-            detail = fresh
+        // Load smart playlist metadata & auto-sync matching tracks in appScope so back-navigation never cuts it off
+        val meta = JellyfinManager.getPlaylistEditMetadata(playlist.id)
+        editMetadata = meta
+        val didRefreshSmart = if (meta?.third != null) {
+            JellyfinManager.refreshSmartPlaylistTracksIfNeeded(playlist.id)
+        } else {
+            false
+        }
+
+        if (didRefreshSmart || cached == null) {
+            val fresh = JellyfinManager.getPlaylistDetails(playlist.id, forceNetwork = true)
+            if (fresh != null) {
+                detail = fresh
+            } else if (cached == null) {
+                onBackClick()
+                return@LaunchedEffect
+            }
         }
         isLoading = false
     }
@@ -101,9 +125,55 @@ fun PlaylistDetailScreen(
     val displayTitle = detail?.title ?: playlist.title
     val displayImageUrl = detail?.imageUrl ?: playlist.imageUrl
     val displayDescription = detail?.overview ?: ""
+
+    if (showEditDialog) {
+        val meta = editMetadata
+        SmartPlaylistCreatorSheet(
+            existingPlaylistId = playlist.id,
+            initialTitle = displayTitle,
+            initialDescription = meta?.first ?: displayDescription,
+            initialImageUrl = displayImageUrl,
+            initialTags = meta?.second ?: emptyList(),
+            initialSmartConfig = meta?.third,
+            onDismiss = { showEditDialog = false },
+            onSaved = {
+                showEditDialog = false
+                reloadNonce++
+            }
+        )
+    }
     val rawTracks = detail?.tracks ?: emptyList()
     val tracks = remember(rawTracks, downloadedOnly, DownloadManager.trackStates.size) {
         if (downloadedOnly) rawTracks.filter { DownloadManager.isDownloaded(it.id) } else rawTracks
+    }
+
+    var featuredArtists by remember { mutableStateOf<List<JellyfinArtist>>(emptyList()) }
+    LaunchedEffect(tracks) {
+        if (tracks.isEmpty()) {
+            featuredArtists = emptyList()
+            return@LaunchedEffect
+        }
+        val namesInOrder = tracks
+            .mapNotNull { t ->
+                t.artist.split(",", "&", "feat.", "ft.", " x ", " X ")
+                    .firstOrNull()
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() && !it.equals("Unknown Artist", ignoreCase = true) }
+            }
+            .distinctBy { it.lowercase() }
+            .take(15)
+
+        val allKnownArtists = runCatching { JellyfinManager.getArtists(forceNetwork = false) }
+            .getOrDefault(emptyList())
+        val byName = allKnownArtists.associateBy { it.name.trim().lowercase() }
+
+        featuredArtists = namesInOrder.map { artistName ->
+            byName[artistName.lowercase()] ?: JellyfinArtist(
+                id = UUID.nameUUIDFromBytes(artistName.lowercase().toByteArray()),
+                name = artistName,
+                imageUrl = null
+            )
+        }
     }
 
     val haptic = LocalHapticFeedback.current
@@ -406,6 +476,90 @@ fun PlaylistDetailScreen(
                             )
                         }
                     }
+                    if (featuredArtists.isNotEmpty()) {
+                        item(key = "featured_artists_section") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp, bottom = 12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "Featured Artists",
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.ink
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = colors.softInk,
+                                        modifier = Modifier
+                                            .padding(start = 2.dp)
+                                            .size(22.dp)
+                                    )
+                                }
+
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    items(featuredArtists, key = { it.id }) { artist ->
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .width(108.dp)
+                                                .combinedClickable(
+                                                    onClick = { onArtistClick(artist.name, artist.id) },
+                                                    onLongClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        ArtistMenuManager.open(artist)
+                                                    }
+                                                )
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .size(104.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.surfaceCard)
+                                            ) {
+                                                if (artist.imageUrl != null) {
+                                                    StaticOriginalImage(
+                                                        imageUrl = artist.imageUrl,
+                                                        contentDescription = artist.name,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = artist.name.take(1).uppercase(),
+                                                        fontSize = 32.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = colors.softInk
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = artist.name,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = colors.ink,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(top = 8.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             // Static Floating Top Bar: [←] on left, [Share] + [⋮] on right
@@ -429,6 +583,21 @@ fun PlaylistDetailScreen(
                         tint = colors.ink,
                         modifier = Modifier.size(20.dp)
                     )
+                }
+
+                if (editMetadata != null) {
+                    IconButton(
+                        onClick = { showEditDialog = true },
+                        modifier = Modifier
+                            .size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = "Edit Playlist",
+                            tint = colors.ink,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }

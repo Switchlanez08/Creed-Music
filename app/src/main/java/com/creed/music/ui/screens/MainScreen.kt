@@ -550,7 +550,14 @@ fun MainScreen() {
                             ) {
                                 PlaylistDetailScreen(
                                     playlist = destination.playlist,
-                                    onBackClick = popTop
+                                    onBackClick = popTop,
+                                    onArtistClick = { artistName, artistId ->
+                                        detailStack.add(
+                                            DetailDestination.Artist(
+                                                SelectedArtist(id = artistId, name = artistName)
+                                            )
+                                        )
+                                    }
                                 )
                             }
                         }

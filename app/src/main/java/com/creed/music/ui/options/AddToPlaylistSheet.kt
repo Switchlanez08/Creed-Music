@@ -105,8 +105,7 @@ fun GlobalAddToPlaylistSheet() {
     var playlists by remember { mutableStateOf<List<JellyfinPlaylist>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var isSubmitting by remember { mutableStateOf(false) }
-    var showNewDialog by remember { mutableStateOf(false) }
-    var newPlaylistName by remember { mutableStateOf("") }
+    var showNewCreatorSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(payload) {
         isLoading = true
@@ -183,8 +182,7 @@ fun GlobalAddToPlaylistSheet() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    newPlaylistName = ""
-                                    showNewDialog = true
+                                    showNewCreatorSheet = true
                                 }
                                 .padding(horizontal = 20.dp, vertical = 12.dp)
                         ) {
@@ -295,48 +293,18 @@ fun GlobalAddToPlaylistSheet() {
             }
         }
     }
-    if (showNewDialog) {
-        AlertDialog(
-            onDismissRequest = { showNewDialog = false },
-            containerColor = colors.surfaceCard,
-            title = {
-                Text("New Playlist", fontWeight = FontWeight.Bold, color = colors.ink)
-            },
-            text = {
-                OutlinedTextField(
-                    value = newPlaylistName,
-                    onValueChange = { newPlaylistName = it },
-                    placeholder = { Text("Playlist Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = newPlaylistName.isNotBlank(),
-                    onClick = {
-                        val title = newPlaylistName.trim()
-                        showNewDialog = false
-                        scope.launch {
-                            isSubmitting = true
-                            val ids = resolveItemIds()
-                            val ok = JellyfinManager.createPlaylistWithItems(title, ids)
-                            isSubmitting = false
-                            AddToPlaylistManager.dismiss()
-                            Toast.makeText(
-                                context,
-                                if (ok) "Created $title" else "Could not create playlist",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
+    if (showNewCreatorSheet) {
+        SmartPlaylistCreatorSheet(
+            initialTitle = payload.label,
+            onDismiss = { showNewCreatorSheet = false },
+            onSaved = { created ->
+                showNewCreatorSheet = false
+                scope.launch {
+                    val ids = resolveItemIds()
+                    if (ids.isNotEmpty()) {
+                        JellyfinManager.addItemsToPlaylist(created.id, ids)
                     }
-                ) {
-                    Text("Create", color = colors.accent, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNewDialog = false }) {
-                    Text("Cancel", color = colors.faintInk)
+                    AddToPlaylistManager.dismiss()
                 }
             }
         )

@@ -23,6 +23,10 @@ object LibrarySyncManager {
     var syncVersion by androidx.compose.runtime.mutableIntStateOf(0)
         private set
 
+    fun notifyPlaylistsChanged() {
+        syncVersion++
+    }
+
     fun init(context: Context) {
         if (appContext == null) {
             appContext = context.applicationContext
@@ -149,6 +153,7 @@ object LibrarySyncManager {
                 async { runCatching { JellyfinManager.getMoodPlaylists(forceNetwork = true) } }
             ).awaitAll()
 
+            SmartPlaylistEvaluator.clearCache()
             syncVersion++
             android.util.Log.d("LibrarySyncManager", "Fast delta sync completed (${recentAlbums.size} recent albums)")
         } catch (e: Throwable) {
@@ -284,8 +289,14 @@ object LibrarySyncManager {
                 )
             }
 
+            SmartPlaylistEvaluator.clearCache()
             markFullSyncCompleted()
             syncVersion++
+
+            // Refresh any Smart Playlists in background so server & options-sheet actions stay up to date
+            playlists.forEach { pl ->
+                runCatching { JellyfinManager.refreshSmartPlaylistTracksIfNeeded(pl.id) }
+            }
             android.util.Log.d("LibrarySyncManager", "Synced ${albums.size} albums, ${tracks.size} tracks")
 
             // Silently pre-warm artist extras in background so artist pages open instantaneously

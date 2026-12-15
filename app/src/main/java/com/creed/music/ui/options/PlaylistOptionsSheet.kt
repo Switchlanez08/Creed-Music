@@ -22,13 +22,16 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,8 +70,63 @@ fun GlobalPlaylistOptionsSheet() {
     val playlist = PlaylistMenuManager.selectedPlaylist ?: return
     val colors = AppTheme.colors
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    var isFavorite by remember(playlist.id) { mutableStateOf(false) }
+    val appScope = JellyfinManager.appScope
+    var isFavorite by remember(playlist.id) { mutableStateOf(JellyfinManager.isTrackFavorite(playlist.id)) }
+    var showDeleteConfirm by remember(playlist.id) { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(playlist.id) {
+        isFavorite = JellyfinManager.syncTrackFavoriteStatus(playlist.id)
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            containerColor = colors.surfaceGrouped,
+            title = {
+                Text(
+                    text = "Delete Playlist?",
+                    fontWeight = FontWeight.Bold,
+                    color = colors.ink
+                )
+            },
+            text = {
+                Text(
+                    text = "\"${playlist.title}\" will be permanently deleted from your Jellyfin server and this device.",
+                    color = colors.softInk
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val target = playlist
+                        showDeleteConfirm = false
+                        PlaylistMenuManager.dismiss()
+                        appScope.launch {
+                            val ok = JellyfinManager.deletePlaylist(target.id)
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                Toast.makeText(
+                                    context,
+                                    if (ok) "Deleted \"${target.title}\"" else "Could not delete playlist on server",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        text = "Delete",
+                        color = Color(0xFFFF453A),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel", color = colors.ink)
+                }
+            }
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = { PlaylistMenuManager.dismiss() },
@@ -95,13 +153,16 @@ fun GlobalPlaylistOptionsSheet() {
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.pillFill)
                         .clickable {
-                            coroutineScope.launch {
-                                val detail = JellyfinManager.getPlaylistDetails(playlist.id)
+                            val targetId = playlist.id
+                            PlaylistMenuManager.dismiss()
+                            appScope.launch {
+                                val detail = JellyfinManager.getPlaylistDetails(targetId)
                                 if (detail != null && detail.tracks.isNotEmpty()) {
-                                    PlayerManager.playTracks(detail.tracks, 0)
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                        PlayerManager.playTracks(detail.tracks, 0)
+                                    }
                                 }
                             }
-                            PlaylistMenuManager.dismiss()
                         }
                 ) {
                     if (playlist.imageUrl != null) {
@@ -167,11 +228,13 @@ fun GlobalPlaylistOptionsSheet() {
                 onClick = {
                     val targetPlaylist = playlist
                     PlaylistMenuManager.dismiss()
-                    coroutineScope.launch {
+                    appScope.launch {
                         val detail = JellyfinManager.getPlaylistDetails(targetPlaylist.id)
                         if (detail != null && detail.tracks.isNotEmpty()) {
                             DownloadManager.enqueueTracks(detail.tracks)
-                            Toast.makeText(context, "Downloading ${detail.tracks.size} songs", Toast.LENGTH_SHORT).show()
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                Toast.makeText(context, "Downloading ${detail.tracks.size} songs", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 }
@@ -190,14 +253,17 @@ fun GlobalPlaylistOptionsSheet() {
                 icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
                 label = "Play Next",
                 onClick = {
-                    coroutineScope.launch {
-                        val detail = JellyfinManager.getPlaylistDetails(playlist.id)
+                    val targetId = playlist.id
+                    PlaylistMenuManager.dismiss()
+                    appScope.launch {
+                        val detail = JellyfinManager.getPlaylistDetails(targetId)
                         if (detail != null && detail.tracks.isNotEmpty()) {
-                            PlayerManager.playNext(detail.tracks)
-                            Toast.makeText(context, "Playing Next", Toast.LENGTH_SHORT).show()
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                PlayerManager.playNext(detail.tracks)
+                                Toast.makeText(context, "Playing Next", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
-                    PlaylistMenuManager.dismiss()
                 }
             )
             PlaylistOptionMenuItem(
@@ -217,22 +283,39 @@ fun GlobalPlaylistOptionsSheet() {
                 label = if (isFavorite) "Favourited" else "Favourite",
                 iconTint = colors.ink,
                 onClick = {
+                    val targetId = playlist.id
                     val newState = !isFavorite
                     isFavorite = newState
-                    coroutineScope.launch {
-                        val success = JellyfinManager.setFavorite(playlist.id, newState)
-                        if (!success) {
-                            isFavorite = !newState
-                            Toast.makeText(context, "Could not update favourite on server", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(
-                                context,
-                                if (newState) "Added to Favourites" else "Removed from Favourites",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                    PlaylistMenuManager.dismiss()
+                    appScope.launch {
+                        val success = JellyfinManager.setFavorite(targetId, newState)
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            if (!success) {
+                                Toast.makeText(context, "Could not update favourite on server", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    if (newState) "Added to Favourites" else "Removed from Favourites",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     }
-                    PlaylistMenuManager.dismiss()
+                }
+            )
+
+            HorizontalDivider(
+                color = colors.divider,
+                thickness = 0.8.dp,
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
+
+            PlaylistOptionMenuItem(
+                icon = Icons.Outlined.DeleteOutline,
+                label = "Delete Playlist",
+                iconTint = Color(0xFFFF453A),
+                onClick = {
+                    showDeleteConfirm = true
                 }
             )
         }

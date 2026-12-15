@@ -14,9 +14,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -52,8 +55,21 @@ fun PlaylistScreen(
     var searchQuery by remember { mutableStateOf("") }
     var playlists by remember { mutableStateOf<List<JellyfinPlaylist>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var reloadTrigger by remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
-    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion) {
+    if (showCreateDialog) {
+        SmartPlaylistCreatorSheet(
+            onDismiss = { showCreateDialog = false },
+            onSaved = { created ->
+                showCreateDialog = false
+                reloadTrigger++
+                onPlaylistClick(created)
+            }
+        )
+    }
+
+    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion, reloadTrigger) {
         val allPlaylists = JellyfinManager.getPlaylists()
         playlists = if (downloadedOnly) {
             allPlaylists.filter { pl ->
@@ -76,15 +92,38 @@ fun PlaylistScreen(
             .background(colors.background)
             .statusBarsPadding()
     ) {
-        IconButton(
-            onClick = onBackClick,
-            modifier = Modifier.padding(start = 8.dp, top = 8.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
-                tint = colors.ink
-            )
+            IconButton(
+                onClick = onBackClick,
+                modifier = Modifier
+                    .size(38.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = colors.ink,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            IconButton(
+                onClick = { showCreateDialog = true },
+                modifier = Modifier
+                    .size(38.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                    contentDescription = "Create New Playlist",
+                    tint = colors.ink,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
 
         Text(
