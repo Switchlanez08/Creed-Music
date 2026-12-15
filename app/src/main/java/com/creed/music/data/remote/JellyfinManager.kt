@@ -743,7 +743,7 @@ object JellyfinManager {
                         val dlConn = (java.net.URL(currentUrl).openConnection() as java.net.HttpURLConnection).apply {
                             instanceFollowRedirects = true
                             requestMethod = "GET"
-                            setRequestProperty("User-Agent", "CreedMusic/1.1.0")
+                            setRequestProperty("User-Agent", "CreedMusic/1.1.1")
                             connectTimeout = 8000
                             readTimeout = 8000
                         }
@@ -1415,7 +1415,7 @@ object JellyfinManager {
         if (jellyfin == null) {
             jellyfin = createJellyfin {
                 this.context = context.applicationContext
-                clientInfo = ClientInfo(name = "Creed Music", version = "1.1.0")
+                clientInfo = ClientInfo(name = "Creed Music", version = "1.1.1")
                 deviceInfo = org.jellyfin.sdk.model.DeviceInfo(
                     id = "creed-music-${android.os.Build.MODEL.replace(" ", "-")}",
                     name = android.os.Build.MODEL
