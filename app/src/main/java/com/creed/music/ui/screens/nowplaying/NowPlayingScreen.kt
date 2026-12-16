@@ -4,9 +4,12 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -16,6 +19,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,6 +42,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,6 +51,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -112,8 +121,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -605,6 +616,8 @@ fun NowPlayingScreen(
                         exit = fadeOut(tween(200))
                     ) {
                         ArtworkContent(
+                            trackId = track?.id,
+                            isDismissDragging = dragOffsetY > 0f,
                             title = displayTitle,
                             artist = displayArtist,
                             imageUrl = displayImageUrl,
@@ -914,6 +927,8 @@ fun NowPlayingScreen(
 
 @Composable
 private fun ArtworkContent(
+    trackId: UUID?,
+    isDismissDragging: Boolean = false,
     title: String,
     artist: String,
     imageUrl: String?,
@@ -938,12 +953,58 @@ private fun ArtworkContent(
         label = "video_aspect"
     )
 
+    val isUserPaused = !isPlaying && (exoPlayer?.playWhenReady == false)
     val scale by animateFloatAsState(
-        targetValue = if (isVideo || isPlaying) 1f else 0.89f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
+        targetValue = if (isVideo || !isUserPaused) 1f else 0.89f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
         label = "art_scale"
     )
-    val shape = RoundedCornerShape(if (isVideo) 14.dp else 6.dp)
+    val shape = RoundedCornerShape(if (isVideo) 14.dp else 12.dp)
+    val haptics = LocalHapticFeedback.current
+    val queue = PlayerManager.queue
+    val activeIdx = PlayerManager.currentIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+    val pageCount = queue.size.coerceAtLeast(1)
+
+    val pagerState = rememberPagerState(
+        initialPage = activeIdx,
+        pageCount = { pageCount }
+    )
+    var pendingSwipePage by remember { mutableIntStateOf(-1) }
+
+    // Keep pager synced when track changes externally (Next/Prev buttons or auto-advance)
+    LaunchedEffect(activeIdx, pageCount) {
+        if (pendingSwipePage == activeIdx) {
+            pendingSwipePage = -1
+            return@LaunchedEffect
+        }
+        if (pendingSwipePage != -1) return@LaunchedEffect
+        if (activeIdx in 0 until pageCount && pagerState.currentPage != activeIdx && !pagerState.isScrollInProgress) {
+            if (kotlin.math.abs(pagerState.currentPage - activeIdx) == 1) {
+                pagerState.animateScrollToPage(
+                    page = activeIdx,
+                    animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+                )
+            } else {
+                pagerState.scrollToPage(activeIdx)
+            }
+        }
+    }
+
+    // Trigger track skip when the user swipes to a new page
+    LaunchedEffect(pagerState.settledPage) {
+        val settled = pagerState.settledPage
+        if (queue.isNotEmpty() && settled in queue.indices && settled != activeIdx) {
+            pendingSwipePage = settled
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (settled == activeIdx + 1) {
+                PlayerManager.skipNext()
+            } else {
+                PlayerManager.playTracks(queue, settled)
+            }
+        }
+    }
+
+    var verticalGestureLock by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -951,43 +1012,105 @@ private fun ArtworkContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = if (isVideo) 22.dp else 18.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .then(if (isVideo) Modifier else Modifier.fillMaxWidth())
-                    .aspectRatio(if (isVideo) videoAspect else 1f)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            val firstDown = down.changes.firstOrNull { it.pressed } ?: continue
+                            val startPos = firstDown.position
+                            var decided = false
+                            while (true) {
+                                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                val current = event.changes.firstOrNull { it.id == firstDown.id }
+                                if (current == null || !current.pressed) {
+                                    verticalGestureLock = false
+                                    break
+                                }
+                                if (!decided) {
+                                    val dx = kotlin.math.abs(current.position.x - startPos.x)
+                                    val dy = kotlin.math.abs(current.position.y - startPos.y)
+                                    if (dx > 10f || dy > 10f) {
+                                        decided = true
+                                        verticalGestureLock = dy > dx * 0.85f
+                                    }
+                                }
+                            }
+                        }
                     }
-                    .shadow(
-                        elevation = 14.dp,
-                        shape = shape,
-                        clip = false,
-                        ambientColor = Color.Black.copy(alpha = 0.30f),
-                        spotColor = Color.Black.copy(alpha = 0.30f)
-                    )
-                    .clip(shape)
-                    .background(if (isVideo) Color.Black else coverColor)
-            ) {
-                if (isVideo) {
-                    VideoSurface(
-                        player = if (isVideoFullscreen) null else exoPlayer,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    FullscreenGlyphButton(
-                        onClick = onEnterFullscreen,
-                        modifier = Modifier.align(Alignment.TopStart)
-                    )
-                } else if (imageUrl != null) {
-                    SingleAnimatedCover(
-                        ownerId = "now_playing_screen",
-                        imageUrl = imageUrl,
-                        contentDescription = title,
-                        startupDelayMs = 240L,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                }
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                key = { page -> queue.getOrNull(page)?.id?.toString() ?: "page_$page" },
+                userScrollEnabled = !isVideoFullscreen && pageCount > 1 && !isDismissDragging && !verticalGestureLock,
+                contentPadding = PaddingValues(horizontal = if (isVideo) 22.dp else 18.dp),
+                pageSpacing = 16.dp,
+                beyondViewportPageCount = 1,
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                val pageTrack = queue.getOrNull(page)
+                val isCurrentPage = page == activeIdx
+                val pageIsVideo = pageTrack?.isVideo ?: isVideo
+                val pageImageUrl = pageTrack?.imageUrl ?: if (page == activeIdx) imageUrl else null
+                val pageTitle = pageTrack?.title ?: title
+
+                val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                    .coerceIn(-1f, 1f)
+                val absOffset = kotlin.math.abs(pageOffset)
+                val pageScale = (1f - absOffset * 0.06f) * (if (isCurrentPage) scale else 1f)
+                val pageAlpha = 1f - absOffset * 0.22f
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .then(if (pageIsVideo) Modifier else Modifier.fillMaxWidth())
+                            .aspectRatio(if (pageIsVideo) videoAspect else 1f)
+                            .graphicsLayer {
+                                scaleX = pageScale
+                                scaleY = pageScale
+                                alpha = pageAlpha
+                            }
+                            .shadow(
+                                elevation = 14.dp,
+                                shape = shape,
+                                clip = false,
+                                ambientColor = Color.Black.copy(alpha = 0.30f),
+                                spotColor = Color.Black.copy(alpha = 0.30f)
+                            )
+                            .clip(shape)
+                            .background(if (pageIsVideo) Color.Black else coverColor)
+                    ) {
+                        if (pageIsVideo && isCurrentPage) {
+                            VideoSurface(
+                                player = if (isVideoFullscreen) null else exoPlayer,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            FullscreenGlyphButton(
+                                onClick = onEnterFullscreen,
+                                modifier = Modifier.align(Alignment.TopStart)
+                            )
+                        } else if (pageImageUrl != null) {
+                            if (isCurrentPage) {
+                                SingleAnimatedCover(
+                                    ownerId = "now_playing_screen",
+                                    imageUrl = pageImageUrl,
+                                    contentDescription = pageTitle,
+                                    startupDelayMs = 240L,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                StaticOriginalImage(
+                                    imageUrl = pageImageUrl,
+                                    contentDescription = pageTitle,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
