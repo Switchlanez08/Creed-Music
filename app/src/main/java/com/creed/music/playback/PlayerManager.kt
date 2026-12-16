@@ -500,6 +500,17 @@ object PlayerManager {
         }
 
 
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady) {
+                incomingPlayer?.pause()
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+                ) {
+                    if (isCrossfading) cancelActiveCrossfade()
+                }
+            }
+        }
+
         override fun onIsPlayingChanged(playing: Boolean) {
             PlayerManager.isPlaying = playing
             val track = currentTrack ?: return
@@ -772,6 +783,12 @@ object PlayerManager {
         currentSoundCheckGain = incomingSoundCheckGain
         incomingSoundCheckGain = 1.0f
         promoted.volume = effectiveGain(currentSoundCheckGain)
+        val mediaAudioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+        promoted.setAudioAttributes(mediaAudioAttributes, true)
+        promoted.setHandleAudioBecomingNoisy(true)
         oldPrimary?.removeListener(primaryPlayerListener)
         attachPrimaryListeners(promoted)
         exoPlayer = promoted
