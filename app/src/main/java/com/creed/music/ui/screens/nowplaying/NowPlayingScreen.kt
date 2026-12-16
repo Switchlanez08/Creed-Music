@@ -519,7 +519,7 @@ fun NowPlayingScreen(
     }
 
     val currentIndex = PlayerManager.currentIndex
-    val continueEntries: List<QueueEntry> = remember(mode, queueList.size, currentIndex, track?.id) {
+    val continueEntries: List<QueueEntry> = remember(mode, queueList.toList(), currentIndex, track?.id) {
         if (mode == NpMode.Queue) {
             queueList.withIndex()
                 .filter { it.index > currentIndex }
@@ -1214,6 +1214,13 @@ private fun QueueContent(
     }
     LaunchedEffect(atTop) { if (atTop) onAtTop() }
 
+    val haptics = LocalHapticFeedback.current
+    val rowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragTotalY by remember { mutableFloatStateOf(0f) }
+    var lastHapticSlot by remember { mutableIntStateOf(0) }
+    var optimisticEntries by remember(continueItems) { mutableStateOf(continueItems) }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(11.dp),
@@ -1287,33 +1294,73 @@ private fun QueueContent(
                     SectionHeader(QueueSection.Continue, album, onClear = {})
                 }
                 itemsIndexed(
-                    items = continueItems,
-                    key = { idx, entry -> "cont_${entry.item.id}_$idx" },
+                    items = optimisticEntries,
+                    key = { _, entry -> "cont_${entry.item.id}" },
                     contentType = { _, _ -> "song_row" }
                 ) { idx, entry ->
+                    val isBeingDragged = draggingId == entry.item.id
+
                     QueueSongRow(
                         title = entry.item.title,
                         artist = entry.item.artist,
                         imageUrl = entry.item.imageUrl,
                         coverColor = placeholder,
-                        onClick = { onContinueClick(entry.originalIndex) },
+                        modifier = if (isBeingDragged) Modifier else Modifier.animateItem(),
+                        isDraggingOverride = isBeingDragged,
+                        translationYOverride = if (isBeingDragged) dragTotalY else 0f,
+                        onClick = {
+                            val liveIdx = PlayerManager.queue.indexOfFirst { it.id.toString() == entry.item.id }
+                            onContinueClick(if (liveIdx >= 0) liveIdx else entry.originalIndex)
+                        },
                         isExplicit = entry.item.isExplicit,
                         canReorder = !shuffleOn,
-                        onMoveUp = {
-                            if (idx > 0) {
-                                val targetQueueIdx = continueItems[idx - 1].originalIndex
-                                PlayerManager.moveQueueItem(entry.originalIndex, targetQueueIdx)
+                        onExternalDragStart = {
+                            draggingId = entry.item.id
+                            dragTotalY = 0f
+                            lastHapticSlot = idx
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                        onExternalDrag = { dy ->
+                            dragTotalY += dy
+                            val curIdx = optimisticEntries.indexOfFirst { it.item.id == entry.item.id }
+                            if (curIdx >= 0) {
+                                while (dragTotalY > rowHeightPx * 0.5f && curIdx < optimisticEntries.lastIndex) {
+                                    val swapIdx = optimisticEntries.indexOfFirst { it.item.id == entry.item.id }
+                                    if (swapIdx !in 0 until optimisticEntries.lastIndex) break
+                                    optimisticEntries = optimisticEntries.toMutableList().apply {
+                                        val moved = removeAt(swapIdx)
+                                        add(swapIdx + 1, moved)
+                                    }
+                                    dragTotalY -= rowHeightPx
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                while (dragTotalY < -rowHeightPx * 0.5f && curIdx > 0) {
+                                    val swapIdx = optimisticEntries.indexOfFirst { it.item.id == entry.item.id }
+                                    if (swapIdx <= 0) break
+                                    optimisticEntries = optimisticEntries.toMutableList().apply {
+                                        val moved = removeAt(swapIdx)
+                                        add(swapIdx - 1, moved)
+                                    }
+                                    dragTotalY += rowHeightPx
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
                             }
                         },
-                        onMoveDown = {
-                            if (idx < continueItems.lastIndex) {
-                                val targetQueueIdx = continueItems[idx + 1].originalIndex
-                                PlayerManager.moveQueueItem(entry.originalIndex, targetQueueIdx)
+                        onExternalDragEnd = {
+                            val finalIdx = optimisticEntries.indexOfFirst { it.item.id == entry.item.id }
+                            if (finalIdx >= 0 && finalIdx != lastHapticSlot) {
+                                val fromQueueIdx = optimisticEntries[finalIdx].originalIndex
+                                val targetQueueIdx = (PlayerManager.currentIndex + 1 + finalIdx)
+                                    .coerceIn(0, PlayerManager.queue.lastIndex)
+                                if (fromQueueIdx != targetQueueIdx) {
+                                    PlayerManager.moveQueueItem(fromQueueIdx, targetQueueIdx)
+                                }
                             }
+                            draggingId = null
+                            dragTotalY = 0f
                         }
                     )
                 }
-
                 if (showAutoplay) {
                     stickyHeader(key = "auto_header", contentType = "header") {
                         SectionHeader(QueueSection.Autoplay, album, onClear = {})
@@ -1836,47 +1883,43 @@ fun QueueSongRow(
     artist: String,
     imageUrl: String? = null,
     coverColor: Color,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit = {},
     isExplicit: Boolean = false,
     rowHeight: Dp = 56.dp,
     artWidth: Dp = 44.dp,
     canReorder: Boolean = false,
-    onMoveUp: () -> Unit = {},
-    onMoveDown: () -> Unit = {}
+    isDraggingOverride: Boolean = false,
+    translationYOverride: Float = 0f,
+    onExternalDragStart: () -> Unit = {},
+    onExternalDrag: (Float) -> Unit = {},
+    onExternalDragEnd: () -> Unit = {}
 ) {
-    val rowHeightPx = with(LocalDensity.current) { rowHeight.toPx() }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    var isDragging by remember { mutableStateOf(false) }
-    val currentOnMoveUp by rememberUpdatedState(onMoveUp)
-    val currentOnMoveDown by rememberUpdatedState(onMoveDown)
+    val currentOnDragStart by rememberUpdatedState(onExternalDragStart)
+    val currentOnDrag by rememberUpdatedState(onExternalDrag)
+    val currentOnDragEnd by rememberUpdatedState(onExternalDragEnd)
 
     var rowTopPx by remember { mutableFloatStateOf(999f) }
     val fadeZonePx = with(LocalDensity.current) { 52.dp.toPx() }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(rowHeight)
+            .zIndex(if (isDraggingOverride) 10f else 0f)
             .onGloballyPositioned { coordinates ->
                 rowTopPx = coordinates.positionInParent().y
             }
             .graphicsLayer {
-                if (isDragging) {
-                    translationY = dragOffsetY
-                    scaleX = 1.02f
-                    scaleY = 1.02f
+                translationY = translationYOverride
+                if (isDraggingOverride) {
+                    scaleX = 1.03f
+                    scaleY = 1.03f
                 } else {
                     alpha = ((rowTopPx - fadeZonePx * 0.65f) / (fadeZonePx * 0.55f)).coerceIn(0f, 1f)
                 }
             }
-            .then(
-                if (isDragging) {
-                    Modifier
-                        .zIndex(10f)
-                        .background(AppTheme.colors.surfaceCard)
-                } else Modifier
-            )
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClick() }
             .padding(horizontal = HPad)
     ) {
@@ -1919,42 +1962,25 @@ fun QueueSongRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(36.dp)
-                .then(
-                    if (canReorder) {
-                        Modifier.pointerInput(rowHeightPx) {
-                            detectVerticalDragGestures(
-                                onDragStart = { isDragging = true },
-                                onVerticalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    dragOffsetY += dragAmount
-                                    val threshold = rowHeightPx * 0.55f
-                                    while (dragOffsetY > threshold) {
-                                        currentOnMoveDown()
-                                        dragOffsetY -= rowHeightPx
-                                    }
-                                    while (dragOffsetY < -threshold) {
-                                        currentOnMoveUp()
-                                        dragOffsetY += rowHeightPx
-                                    }
-                                },
-                                onDragEnd = {
-                                    dragOffsetY = 0f
-                                    isDragging = false
-                                },
-                                onDragCancel = {
-                                    dragOffsetY = 0f
-                                    isDragging = false
-                                }
-                            )
-                        }
-                    } else Modifier
-                )
-        ) {
-            ReorderHandle()
+        if (canReorder) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(36.dp)
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { currentOnDragStart() },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                currentOnDrag(dragAmount)
+                            },
+                            onDragEnd = { currentOnDragEnd() },
+                            onDragCancel = { currentOnDragEnd() }
+                        )
+                    }
+            ) {
+                ReorderHandle()
+            }
         }
     }
 }
