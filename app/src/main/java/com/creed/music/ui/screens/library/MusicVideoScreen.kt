@@ -97,19 +97,22 @@ fun MusicVideoScreen(
             .background(colors.background)
             .statusBarsPadding()
     ) {
-        IconButton(
-            onClick = {
-                focusManager.clearFocus(force = true)
-                keyboardController?.hide()
-                onBackClick()
-            },
-            modifier = Modifier.padding(start = 8.dp, top = 8.dp)
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
-                tint = colors.ink
-            )
+        val hideBackButton = AppSettingsManager.hideBackAndEditButtons
+        if (!hideBackButton) {
+            IconButton(
+                onClick = {
+                    focusManager.clearFocus(force = true)
+                    keyboardController?.hide()
+                    onBackClick()
+                },
+                modifier = Modifier.padding(start = 8.dp, top = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = colors.ink
+                )
+            }
         }
 
         Text(
@@ -117,7 +120,11 @@ fun MusicVideoScreen(
             fontSize = 34.sp,
             fontWeight = FontWeight(900),
             color = colors.ink,
-            modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 12.dp)
+            modifier = Modifier.padding(
+                start = 16.dp,
+                top = if (hideBackButton) 16.dp else 4.dp,
+                bottom = 12.dp
+            )
         )
 
         TextField(

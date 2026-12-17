@@ -390,12 +390,13 @@ fun AlbumDetailScreen(
                 .fillMaxSize()
                 .background(colors.background)
         ) {
+            val hideBackButton = AppSettingsManager.hideBackAndEditButtons
             LazyColumn(
                 contentPadding = PaddingValues(top = statusBarHeight, bottom = 170.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 item {
-                    Spacer(modifier = Modifier.height(62.dp))
+                    Spacer(modifier = Modifier.height(if (hideBackButton) 16.dp else 62.dp))
                 }
 // 2. Centered Cover, Title, Clickable Artist & Lossless Metadata
                 item {
@@ -936,20 +937,22 @@ fun AlbumDetailScreen(
                 }
             }
 // Static Floating Circular ← Back Button
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(start = 16.dp, top = 12.dp)
-                    .size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = colors.ink,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (!hideBackButton) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = 16.dp, top = 12.dp)
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = colors.ink,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }

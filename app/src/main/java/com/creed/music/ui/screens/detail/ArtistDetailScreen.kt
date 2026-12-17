@@ -770,34 +770,37 @@ fun ArtistDetailScreen(
                 }
             }
 // Pinned top bar: circular back button
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                IconButton(
-                    onClick = {
-                        if (showBio) showBio = false else onBackClick()
-                    },
+            if (!AppSettingsManager.hideBackAndEditButtons) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .size(38.dp)
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = colors.ink,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    IconButton(
+                        onClick = {
+                            if (showBio) showBio = false else onBackClick()
+                        },
+                        modifier = Modifier
+                            .size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = colors.ink,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.width(10.dp))
                 }
-                Spacer(modifier = Modifier.weight(1f))
-                Spacer(modifier = Modifier.width(10.dp))
             }
         }
 // Full-Screen Top Songs Sub-Page
         if (showAllTopSongs) {
+            val hideSubBack = AppSettingsManager.hideBackAndEditButtons
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -807,20 +810,22 @@ fun ArtistDetailScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(horizontal = 16.dp, vertical = if (hideSubBack) 14.dp else 10.dp)
                 ) {
-                    IconButton(
-                        onClick = { showAllTopSongs = false },
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .size(38.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = colors.ink,
-                            modifier = Modifier.size(20.dp)
-                        )
+                    if (!hideSubBack) {
+                        IconButton(
+                            onClick = { showAllTopSongs = false },
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = colors.ink,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                     Text(
                         text = "Top Songs",
@@ -856,6 +861,7 @@ fun ArtistDetailScreen(
 // Full-Screen 2-Column Grid Sub-Page
         if (activeGridSection != null) {
             val section = activeGridSection!!
+            val hideGridBack = AppSettingsManager.hideBackAndEditButtons
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -865,20 +871,22 @@ fun ArtistDetailScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(horizontal = 16.dp, vertical = if (hideGridBack) 14.dp else 10.dp)
                 ) {
-                    IconButton(
-                        onClick = { activeGridSection = null },
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .size(38.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = colors.ink,
-                            modifier = Modifier.size(20.dp)
-                        )
+                    if (!hideGridBack) {
+                        IconButton(
+                            onClick = { activeGridSection = null },
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = colors.ink,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                     Text(
                         text = section,

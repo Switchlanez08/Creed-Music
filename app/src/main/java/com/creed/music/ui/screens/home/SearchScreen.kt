@@ -298,18 +298,19 @@ fun SearchScreen(
         }
 
         // SEARCH BAR ROW (Includes ← Back button when active or filtering by genre)
+        val showSearchBack = (isSearchActive || selectedGenre != null) && !AppSettingsManager.hideBackAndEditButtons
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    start = if (isSearchActive || selectedGenre != null) 6.dp else 16.dp,
+                    start = if (showSearchBack) 6.dp else 16.dp,
                     end = 16.dp,
                     top = if (isSearchActive || selectedGenre != null) 10.dp else 0.dp,
                     bottom = 10.dp
                 )
         ) {
-            if (isSearchActive || selectedGenre != null) {
+            if (showSearchBack) {
                 IconButton(
                     onClick = {
                         searchQuery = ""

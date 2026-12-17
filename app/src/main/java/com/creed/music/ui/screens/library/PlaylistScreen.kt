@@ -99,17 +99,21 @@ fun PlaylistScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = colors.ink,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (!AppSettingsManager.hideBackAndEditButtons) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = colors.ink,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            } else {
+                androidx.compose.foundation.layout.Spacer(modifier = Modifier.size(1.dp))
             }
 
             IconButton(

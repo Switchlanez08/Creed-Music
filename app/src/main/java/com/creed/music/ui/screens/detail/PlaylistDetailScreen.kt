@@ -238,12 +238,17 @@ fun PlaylistDetailScreen(
                 .fillMaxSize()
                 .background(colors.background)
         ) {
+            val hideHeaderButtons = AppSettingsManager.hideBackAndEditButtons
+            val showBackButton = !hideHeaderButtons
+            val showEditButton = !hideHeaderButtons && editMetadata != null
+            val hasHeaderButtons = showBackButton || showEditButton
+
             LazyColumn(
                 contentPadding = PaddingValues(top = statusBarHeight, bottom = 170.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 item {
-                    Spacer(modifier = Modifier.height(62.dp))
+                    Spacer(modifier = Modifier.height(if (hasHeaderButtons) 62.dp else 16.dp))
                 }
 
                 // Centered Artwork + Title ★ + Curator + Quality Subtitle
@@ -562,41 +567,47 @@ fun PlaylistDetailScreen(
                     }
                 }
             }
-            // Static Floating Top Bar: [←] on left, [Share] + [⋮] on right
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                IconButton(
-                    onClick = onBackClick,
+            // Static Floating Top Bar: [←] on left, [Edit] on right
+            if (hasHeaderButtons) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
-                        .size(38.dp)
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = colors.ink,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                    if (showBackButton) {
+                        IconButton(
+                            onClick = onBackClick,
+                            modifier = Modifier
+                                .size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = colors.ink,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.size(1.dp))
+                    }
 
-                if (editMetadata != null) {
-                    IconButton(
-                        onClick = { showEditDialog = true },
-                        modifier = Modifier
-                            .size(38.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Edit,
-                            contentDescription = "Edit Playlist",
-                            tint = colors.ink,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    if (showEditButton) {
+                        IconButton(
+                            onClick = { showEditDialog = true },
+                            modifier = Modifier
+                                .size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Edit,
+                                contentDescription = "Edit Playlist",
+                                tint = colors.ink,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }

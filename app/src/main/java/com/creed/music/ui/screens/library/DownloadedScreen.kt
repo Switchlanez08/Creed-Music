@@ -94,20 +94,23 @@ fun DownloadedScreen(
             .background(colors.background)
             .statusBarsPadding()
     ) {
+        val hideBackButton = AppSettingsManager.hideBackAndEditButtons
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .padding(horizontal = 8.dp, vertical = if (hideBackButton) 14.dp else 6.dp)
         ) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier.align(Alignment.CenterStart)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = colors.ink
-                )
+            if (!hideBackButton) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = colors.ink
+                    )
+                }
             }
             Text(
                 text = "Downloaded",

@@ -174,6 +174,7 @@ object AppSettingsManager {
     private const val KEY_NAV_HIDDEN_TABS = "interface_nav_hidden_tabs"
     private const val KEY_RADIO_TAB_MANUALLY_SET = "interface_radio_tab_manually_set"
     private const val KEY_HAS_RADIO_STATIONS = "interface_has_radio_stations"
+    private const val KEY_HIDE_BACK_AND_EDIT_BUTTONS = "interface_hide_back_and_edit_buttons"
 
     var themeMode by mutableStateOf(ThemeMode.SYSTEM)
         private set
@@ -198,6 +199,8 @@ object AppSettingsManager {
     var radioTabManuallyConfigured by mutableStateOf(false)
         private set
     var hasRadioStations by mutableStateOf(false)
+        private set
+    var hideBackAndEditButtons by mutableStateOf(false)
         private set
 
     fun isNavTabVisible(tab: MainNavTab): Boolean {
@@ -272,6 +275,7 @@ object AppSettingsManager {
             .toSet()
         radioTabManuallyConfigured = prefs.getBoolean(KEY_RADIO_TAB_MANUALLY_SET, false)
         hasRadioStations = prefs.getBoolean(KEY_HAS_RADIO_STATIONS, false)
+        hideBackAndEditButtons = prefs.getBoolean(KEY_HIDE_BACK_AND_EDIT_BUTTONS, false)
 
         mobileDataDownloadsEnabled = prefs.getBoolean(KEY_MOBILE_DATA_DOWNLOADS, true)
 
@@ -402,6 +406,11 @@ object AppSettingsManager {
         miniPlayerHidePreviousButton = hide
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit { putBoolean(KEY_MINI_PLAYER_HIDE_PREV, hide) }
+    }
+    fun updateHideBackAndEditButtons(context: Context, hide: Boolean) {
+        hideBackAndEditButtons = hide
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putBoolean(KEY_HIDE_BACK_AND_EDIT_BUTTONS, hide) }
     }
     fun setNavTabVisible(context: Context, tab: MainNavTab, visible: Boolean) {
         if (!tab.canHide) return
@@ -673,23 +682,26 @@ fun SettingsScreen(
             .statusBarsPadding()
     ) {
 // Top Bar
+        val hideBackButton = AppSettingsManager.hideBackAndEditButtons
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = if (hideBackButton) 16.dp else 10.dp)
         ) {
-            IconButton(
-                onClick = handleBack,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = InkColor,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (!hideBackButton) {
+                IconButton(
+                    onClick = handleBack,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = InkColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Text(
                 text = "Settings",
@@ -960,23 +972,26 @@ private fun DownloadStorageLocationScreen(onBackClick: () -> Unit) {
             .background(ScreenBg)
             .statusBarsPadding()
     ) {
+        val hideBackButton = AppSettingsManager.hideBackAndEditButtons
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = if (hideBackButton) 16.dp else 10.dp)
         ) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = InkColor,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (!hideBackButton) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = InkColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Text(
                 text = "Downloads",
@@ -1068,23 +1083,26 @@ private fun MobileDataSubScreen(onBackClick: () -> Unit) {
             .background(ScreenBg)
             .statusBarsPadding()
     ) {
+        val hideBackButton = AppSettingsManager.hideBackAndEditButtons
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = if (hideBackButton) 16.dp else 10.dp)
         ) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = InkColor,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (!hideBackButton) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = InkColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Text(
                 text = "Mobile Data",
@@ -1141,23 +1159,26 @@ private fun PlaybackCacheSubScreen(onBackClick: () -> Unit) {
             .background(ScreenBg)
             .statusBarsPadding()
     ) {
+        val hideBackButton = AppSettingsManager.hideBackAndEditButtons
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = if (hideBackButton) 16.dp else 10.dp)
         ) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = InkColor,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (!hideBackButton) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = InkColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Text(
                 text = "Playback Cache",
@@ -1371,23 +1392,28 @@ private fun DownloadedStorageManagerScreen(onBackClick: () -> Unit) {
             .background(ScreenBg)
             .statusBarsPadding()
     ) {
+        val hideBackButton = AppSettingsManager.hideBackAndEditButtons
+        val hasTrailingAction = isEditing || allSongs.isNotEmpty()
+        val hasHeaderButtons = !hideBackButton || hasTrailingAction
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = if (hasHeaderButtons) 10.dp else 16.dp)
         ) {
-            IconButton(
-                onClick = handleLevelBack,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = InkColor,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (!hideBackButton) {
+                IconButton(
+                    onClick = handleLevelBack,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = InkColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Text(
                 text = topTitle,
@@ -1805,23 +1831,26 @@ private fun CrossfadeScreen(onBackClick: () -> Unit) {
             .background(ScreenBg)
             .statusBarsPadding()
     ) {
+        val hideBackButton = AppSettingsManager.hideBackAndEditButtons
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = if (hideBackButton) 16.dp else 10.dp)
         ) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = InkColor,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (!hideBackButton) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = InkColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Text(
                 text = "Crossfade",
@@ -2052,23 +2081,26 @@ private fun AudioQualityScreen(
             .background(ScreenBg)
             .statusBarsPadding()
     ) {
+        val hideBackButton = AppSettingsManager.hideBackAndEditButtons
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = if (hideBackButton) 16.dp else 10.dp)
         ) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = InkColor,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (!hideBackButton) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = InkColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Text(
                 text = "Audio Quality",
@@ -2154,23 +2186,26 @@ private fun QualityPickerSubScreen(
             .background(ScreenBg)
             .statusBarsPadding()
     ) {
+        val hideBackButton = AppSettingsManager.hideBackAndEditButtons
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = if (hideBackButton) 16.dp else 10.dp)
         ) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = InkColor,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (!hideBackButton) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = InkColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Text(
                 text = title,
@@ -2588,23 +2623,26 @@ private fun ThemeSubScreen(onBackClick: () -> Unit) {
             .background(ScreenBg)
             .statusBarsPadding()
     ) {
+        val hideBackButton = AppSettingsManager.hideBackAndEditButtons
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = if (hideBackButton) 16.dp else 10.dp)
         ) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = InkColor,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (!hideBackButton) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = InkColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Text(
                 text = "Theme",
@@ -2739,23 +2777,26 @@ private fun MotionSubScreen(onBackClick: () -> Unit) {
             .background(ScreenBg)
             .statusBarsPadding()
     ) {
+        val hideBackButton = AppSettingsManager.hideBackAndEditButtons
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = if (hideBackButton) 16.dp else 10.dp)
         ) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = InkColor,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (!hideBackButton) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = InkColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Text(
                 text = "Motion",
@@ -2798,23 +2839,26 @@ private fun InterfaceSubScreen(onBackClick: () -> Unit) {
             .background(ScreenBg)
             .statusBarsPadding()
     ) {
+        val hideBackButton = AppSettingsManager.hideBackAndEditButtons
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = if (hideBackButton) 16.dp else 10.dp)
         ) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = InkColor,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (!hideBackButton) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = InkColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Text(
                 text = "Interface",
@@ -3041,6 +3085,18 @@ private fun InterfaceSubScreen(onBackClick: () -> Unit) {
                         lineHeight = 18.sp,
                         color = SubInkColor,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+            }
+            item(key = "interface_header_controls") {
+                SettingsSection(header = "HEADER & CONTROLS") {
+                    SettingsToggleRow(
+                        title = "Hide Back & Edit Buttons",
+                        subtitle = "Hide top back buttons across screens and the edit button on playlists.",
+                        checked = AppSettingsManager.hideBackAndEditButtons,
+                        onCheckedChange = {
+                            AppSettingsManager.updateHideBackAndEditButtons(context, it)
+                        }
                     )
                 }
             }

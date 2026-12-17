@@ -98,12 +98,18 @@ fun GenreDetailScreen(
             ) {
                 // Large Genre Title
                 item {
+                    val hideGenreBack = AppSettingsManager.hideBackAndEditButtons
                     Text(
                         text = genreName,
                         fontSize = 34.sp,
                         fontWeight = FontWeight(900),
                         color = colors.ink,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 58.dp, bottom = 12.dp)
+                        modifier = Modifier.padding(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = if (hideGenreBack) 16.dp else 58.dp,
+                            bottom = 12.dp
+                        )
                     )
                 }
 
@@ -248,32 +254,35 @@ fun GenreDetailScreen(
             }
         }
 // Static Floating Circular ← Back & ⋮ Buttons
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-        ) {
-            IconButton(
-                onClick = onBackClick,
+        if (!AppSettingsManager.hideBackAndEditButtons) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
-                    .size(38.dp)
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = colors.ink,
-                    modifier = Modifier.size(20.dp)
-                )
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = colors.ink,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
 // Full-Screen 2-Column Grid Sub-Page Overlay
         if (activeSection != null && detail != null) {
             val section = activeSection!!
             val data = detail!!
+            val hideSubBack = AppSettingsManager.hideBackAndEditButtons
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -283,20 +292,22 @@ fun GenreDetailScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(horizontal = 16.dp, vertical = if (hideSubBack) 14.dp else 10.dp)
                 ) {
-                    IconButton(
-                        onClick = { activeSection = null },
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .size(38.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = colors.ink,
-                            modifier = Modifier.size(20.dp)
-                        )
+                    if (!hideSubBack) {
+                        IconButton(
+                            onClick = { activeSection = null },
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = colors.ink,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                     Text(
                         text = section,
