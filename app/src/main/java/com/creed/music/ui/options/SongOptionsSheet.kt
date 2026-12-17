@@ -66,7 +66,9 @@ object SongMenuManager {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GlobalSongOptionsSheet() {
+fun GlobalSongOptionsSheet(
+    hideQueueActions: Boolean = false
+) {
     val song = SongMenuManager.selectedSong ?: return
     val colors = AppTheme.colors
     val context = LocalContext.current
@@ -233,26 +235,28 @@ fun GlobalSongOptionsSheet() {
                 }
             )
 
-            // 3. Play Next
-            SongOptionMenuItem(
-                icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-                label = "Play Next",
-                onClick = {
-                    PlayerManager.playNext(listOf(song))
-                    Toast.makeText(context, "Playing Next", Toast.LENGTH_SHORT).show()
-                    SongMenuManager.dismiss()
-                }
-            )
-            // 3b. Add to Queue
-            SongOptionMenuItem(
-                icon = Icons.Outlined.AddToQueue,
-                label = "Add to Queue",
-                onClick = {
-                    PlayerManager.addToQueue(listOf(song))
-                    Toast.makeText(context, "Added to Queue", Toast.LENGTH_SHORT).show()
-                    SongMenuManager.dismiss()
-                }
-            )
+            if (!hideQueueActions) {
+                // 3. Play Next
+                SongOptionMenuItem(
+                    icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
+                    label = "Play Next",
+                    onClick = {
+                        PlayerManager.playNext(listOf(song))
+                        Toast.makeText(context, "Playing Next", Toast.LENGTH_SHORT).show()
+                        SongMenuManager.dismiss()
+                    }
+                )
+                // 3b. Add to Queue
+                SongOptionMenuItem(
+                    icon = Icons.Outlined.AddToQueue,
+                    label = "Add to Queue",
+                    onClick = {
+                        PlayerManager.addToQueue(listOf(song))
+                        Toast.makeText(context, "Added to Queue", Toast.LENGTH_SHORT).show()
+                        SongMenuManager.dismiss()
+                    }
+                )
+            }
             // 4. Share Song
             SongOptionMenuItem(
                 icon = Icons.Outlined.Share,

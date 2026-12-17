@@ -716,7 +716,9 @@ fun MainScreen() {
         androidx.compose.runtime.CompositionLocalProvider(
             com.creed.music.ui.theme.LocalAppColors provides opaqueSheetColors
         ) {
-            com.creed.music.GlobalSongOptionsSheet()
+            com.creed.music.GlobalSongOptionsSheet(
+                hideQueueActions = showNowPlaying
+            )
             com.creed.music.GlobalAlbumOptionsSheet()
             com.creed.music.GlobalArtistOptionsSheet()
             com.creed.music.GlobalMusicVideoOptionsSheet()
