@@ -506,6 +506,13 @@ fun NowPlayingScreen(
     } else {
         AppTheme.colors
     }
+    LaunchedEffect(displayImageUrl, adaptiveNp.isActive, effectiveColors) {
+        val url = displayImageUrl
+        if (!url.isNullOrBlank() && adaptiveNp.isActive) {
+            com.creed.music.ActiveScreenTheme.colorsByUrl[url] = effectiveColors
+        }
+    }
+
     val view = LocalView.current
     DisposableEffect(view, isDarkTheme) {
         val window = view.context.findActivity()?.window
