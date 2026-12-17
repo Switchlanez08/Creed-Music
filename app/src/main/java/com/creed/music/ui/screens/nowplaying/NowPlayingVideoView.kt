@@ -182,8 +182,8 @@ private const val VIDEO_ORIENT_AUTO = 0
 private const val VIDEO_ORIENT_LANDSCAPE = 1
 private const val VIDEO_ORIENT_PORTRAIT = 2
 
-/** true = expanding a wide video turns the screen to landscape straight away. false = free rotation. */
-private const val VideoExpandsToLandscape = true
+/** true = expanding a wide video turns the screen to landscape straight away. false = opens vertically by default. */
+private const val VideoExpandsToLandscape = false
 
 /**
  * Fullscreen video layout:
