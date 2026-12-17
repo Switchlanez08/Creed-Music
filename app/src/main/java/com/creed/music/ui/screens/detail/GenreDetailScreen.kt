@@ -113,7 +113,7 @@ fun GenreDetailScreen(
                     )
                 }
 
-                // 1. Featured UPDATED PLAYLIST Banner Carousel
+                // 1. Featured Albums Banner Carousel (Albums only, sorted by release date)
                 if (!data?.featuredBanners.isNullOrEmpty()) {
                     item {
                         LazyRow(
@@ -121,17 +121,32 @@ fun GenreDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             items(data!!.featuredBanners, key = { "genre_banner_${it.id}" }) { banner ->
-                                val plObj = JellyfinPlaylist(
-                                    id = banner.id,
-                                    title = banner.title,
-                                    songCount = banner.songCount,
-                                    imageUrl = banner.squareCoverUrl ?: banner.bannerUrl
-                                )
-                                GenreFeaturedBannerCard(
-                                    banner = banner,
-                                    onClick = { onPlaylistClick(plObj) },
-                                    onLongClick = { PlaylistMenuManager.open(plObj) }
-                                )
+                                if (banner.isPlaylist) {
+                                    val plObj = JellyfinPlaylist(
+                                        id = banner.id,
+                                        title = banner.title,
+                                        songCount = banner.songCount,
+                                        imageUrl = banner.squareCoverUrl ?: banner.bannerUrl
+                                    )
+                                    GenreFeaturedBannerCard(
+                                        banner = banner,
+                                        onClick = { onPlaylistClick(plObj) },
+                                        onLongClick = { PlaylistMenuManager.open(plObj) }
+                                    )
+                                } else {
+                                    val albumObj = JellyfinAlbum(
+                                        id = banner.id,
+                                        title = banner.title,
+                                        artist = banner.subtitle,
+                                        imageUrl = banner.squareCoverUrl ?: banner.bannerUrl,
+                                        overview = banner.caption
+                                    )
+                                    GenreFeaturedBannerCard(
+                                        banner = banner,
+                                        onClick = { onAlbumClick(albumObj) },
+                                        onLongClick = { AlbumMenuManager.open(albumObj) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -149,13 +164,14 @@ fun GenreDetailScreen(
                     }
                 }
 
-                // 3. New Releases >
+                // 3. All [Genre] Releases >
                 if (!data?.newReleases.isNullOrEmpty()) {
+                    val allReleasesTitle = "All $genreName Releases"
                     item {
                         GenreSingleRowAlbumSection(
-                            sectionTitle = "New Releases",
+                            sectionTitle = allReleasesTitle,
                             albums = data!!.newReleases,
-                            onHeaderClick = { activeSection = "New Releases" },
+                            onHeaderClick = { activeSection = allReleasesTitle },
                             onAlbumClick = onAlbumClick
                         )
                     }
@@ -174,13 +190,13 @@ fun GenreDetailScreen(
                     }
                 }
 
-                // 5. Artists We Love >
+                // 5. Featured Artists >
                 if (!data?.artists.isNullOrEmpty()) {
                     item {
                         Column(modifier = Modifier.padding(top = 24.dp)) {
                             GenreSectionHeader(
-                                title = "Artists We Love",
-                                onClick = { activeSection = "Artists We Love" }
+                                title = "Featured Artists",
+                                onClick = { activeSection = "Featured Artists" }
                             )
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -356,8 +372,8 @@ fun GenreDetailScreen(
                                 }
                             }
                         }
-                        "New Releases", "Essential $genreName Albums" -> {
-                            val list = if (section == "New Releases") data.newReleases else data.essentialAlbums
+                        "All $genreName Releases", "Essential $genreName Albums" -> {
+                            val list = if (section == "All $genreName Releases") data.newReleases else data.essentialAlbums
                             items(list.chunked(2)) { pair ->
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -378,7 +394,7 @@ fun GenreDetailScreen(
                                 }
                             }
                         }
-                        "Artists We Love" -> {
+                        "Featured Artists" -> {
                             items(data.artists.chunked(2)) { pair ->
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(16.dp),

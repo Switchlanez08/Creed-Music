@@ -4266,12 +4266,11 @@ object JellyfinManager {
                 ).content
 
                 val visiblePlaylists = allPlaylistsRes.items.filterNot { isHomeOnlyPlaylist(it.tags) }
-                val tagMatchedPlaylists = visiblePlaylists.filter { matchesGenreTag(it) }
-                val keywordMatchedPlaylists = visiblePlaylists.filter {
-                    it.name?.contains(genreName, ignoreCase = true) == true
+                val tagMatchedPlaylists = visiblePlaylists.filter { item ->
+                    extractTagGenres(item.tags).any { it.equals(genreName, ignoreCase = true) }
                 }
 
-                val allGenrePlaylists = (tagMatchedPlaylists + keywordMatchedPlaylists)
+                val allGenrePlaylists = tagMatchedPlaylists
                     .distinctBy { it.id }
                     .map { item ->
                         val primaryUrl = if (!item.imageTags.isNullOrEmpty()) {
@@ -4280,7 +4279,7 @@ object JellyfinManager {
                         val bannerUrl = if (!item.backdropImageTags.isNullOrEmpty()) {
                             "${currentApi.baseUrl}/Items/${item.id}/Images/Backdrop/0?api_key=$token"
                         } else primaryUrl
-                        val sub = cleanGenreText(resolveItemGenres(item).firstOrNull()).ifEmpty { genreName }
+                        val sub = cleanGenreText(extractTagGenres(item.tags).firstOrNull()).ifEmpty { genreName }
 
                         JellyfinNewBannerItem(
                             id = item.id,
@@ -4313,17 +4312,16 @@ object JellyfinManager {
                     it in hitsByDecade || it in hitsByYear || it in artistPlaylists
                 }.ifEmpty { allGenrePlaylists }
 
-                // 2. Fetch Albums tagged GENRE:<genreName> (sorted by ProductionYear descending)
+                // 2. Fetch all Albums in the library and match by album genre OR track genre tag
                 val albumsRes = currentApi.get<BaseItemDtoQueryResult>(
                     pathTemplate = "/Users/$currentUserId/Items",
                     queryParameters = mapOf(
                         "IncludeItemTypes" to BaseItemKind.MUSIC_ALBUM.serialName,
                         "Recursive" to "true",
                         "EnableUserData" to "true",
-                        "Fields" to "PrimaryImageAspectRatio,ProductionYear,OfficialRating,Genres,Tags,UserData,AlbumArtists",
-                        "SortBy" to "ProductionYear,DateCreated,SortName",
-                        "SortOrder" to "Descending",
-                        "Limit" to "500"
+                        "Fields" to "PrimaryImageAspectRatio,BackdropImageTags,Overview,ProductionYear,PremiereDate,OfficialRating,Genres,Tags,UserData,AlbumArtists,SortName",
+                        "SortBy" to "PremiereDate,ProductionYear,SortName",
+                        "SortOrder" to "Descending"
                     )
                 ).content
 
@@ -4339,11 +4337,45 @@ object JellyfinManager {
                         imageUrl = if (hasImg) "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token" else null,
                         isFavorite = item.userData?.isFavorite == true,
                         isExplicit = explicit,
-                        overview = item.overview ?: ""
+                        overview = item.overview ?: "",
+                        releaseCategory = resolveReleaseCategory(item.tags)
                     )
                 }
 
-                val newReleases = matchingAlbumItems.take(12).map { mapDtoToAlbum(it) }
+                val fullAlbumsSortedByRelease = matchingAlbumItems
+                    .filter { resolveReleaseCategory(it.tags) == ReleaseCategory.ALBUM }
+                    .sortedWith(
+                        compareByDescending<org.jellyfin.sdk.model.api.BaseItemDto> {
+                            it.premiereDate?.atZone(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli() ?: 0L
+                        }.thenByDescending { it.productionYear ?: 0 }
+                    )
+
+                val featuredAlbumBanners = fullAlbumsSortedByRelease.take(8).map { item ->
+                    val primaryUrl = if (!item.imageTags.isNullOrEmpty()) {
+                        "${currentApi.baseUrl}/Items/${item.id}/Images/Primary?api_key=$token"
+                    } else null
+                    val bannerUrl = if (!item.backdropImageTags.isNullOrEmpty()) {
+                        "${currentApi.baseUrl}/Items/${item.id}/Images/Backdrop/0?api_key=$token"
+                    } else primaryUrl
+                    val artistSub = cleanGenreText(
+                        item.albumArtist ?: item.artists?.firstOrNull()
+                    ).ifEmpty { genreName }
+
+                    JellyfinNewBannerItem(
+                        id = item.id,
+                        eyebrow = item.productionYear?.toString()?.let { "RELEASED $it" } ?: "ALBUM",
+                        title = item.name ?: "Unknown Album",
+                        subtitle = artistSub,
+                        caption = item.overview ?: "",
+                        bannerUrl = bannerUrl,
+                        squareCoverUrl = primaryUrl,
+                        isPlaylist = false
+                    )
+                }
+
+                val newReleases = matchingAlbumItems
+                    .sortedBy { (it.sortName ?: it.name ?: "").lowercase() }
+                    .map { mapDtoToAlbum(it) }
 
                 val dedicatedEssentialItems = listOf(
                     "Essential",
@@ -4368,18 +4400,6 @@ object JellyfinManager {
                     }.getOrDefault(emptyList())
                 }
 
-                val trackGenreAlbumIds = runCatching {
-                    currentApi.get<BaseItemDtoQueryResult>(
-                        pathTemplate = "/Users/$currentUserId/Items",
-                        queryParameters = mapOf(
-                            "IncludeItemTypes" to BaseItemKind.AUDIO.serialName,
-                            "Recursive" to "true",
-                            "Tags" to "GENRE:$genreName",
-                            "Limit" to "500"
-                        )
-                    ).content.items.mapNotNull { it.albumId }.toSet()
-                }.getOrDefault(emptySet())
-
                 val taggedEssentialItems = (dedicatedEssentialItems + matchingAlbumItems)
                     .distinctBy { it.id }
                     .filter { item ->
@@ -4387,7 +4407,7 @@ object JellyfinManager {
                             tag.equals("ESSENTIAL:$genreName", ignoreCase = true) ||
                                     tag.equals("ESSENTIAL=$genreName", ignoreCase = true)
                         } == true
-                        val inGenre = matchesGenreTag(item) || item.id in trackGenreAlbumIds
+                        val inGenre = matchesGenreTag(item)
                         hasGenreSpecificEssential || (inGenre && resolveIsEssential(item.tags, item.id))
                     }
 
@@ -4447,7 +4467,7 @@ object JellyfinManager {
 
                 JellyfinGenreDetail(
                     genreName = genreName,
-                    featuredBanners = regularPlaylists.take(5),
+                    featuredBanners = featuredAlbumBanners,
                     playlists = regularPlaylists,
                     newReleases = newReleases,
                     essentialAlbums = essentialAlbums,
