@@ -325,15 +325,9 @@ fun GlobalPlaylistOptionsSheet() {
                     PlaylistMenuManager.dismiss()
                     appScope.launch {
                         val success = JellyfinManager.setFavorite(targetId, newState)
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            if (!success) {
+                        if (!success) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                                 Toast.makeText(context, "Could not update favourite on server", Toast.LENGTH_SHORT).show()
-                            } else {
-                                Toast.makeText(
-                                    context,
-                                    if (newState) "Added to Favourites" else "Removed from Favourites",
-                                    Toast.LENGTH_SHORT
-                                ).show()
                             }
                         }
                     }

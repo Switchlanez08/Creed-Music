@@ -3775,6 +3775,58 @@ object JellyfinManager {
             }
         )
     }
+    suspend fun resolveArtistFavoriteState(
+        artistId: UUID,
+        artistName: String
+    ): Pair<UUID, Boolean> = withContext(Dispatchers.IO) {
+        val currentApi = api ?: return@withContext (artistId to isTrackFavorite(artistId))
+        val currentUserId = userId ?: return@withContext (artistId to isTrackFavorite(artistId))
+
+        // 1. Check local Room artist table first for the canonical MusicArtist UUID
+        val cleanName = artistName.split(",", "&").firstOrNull()?.trim().orEmpty().ifEmpty { artistName.trim() }
+        val localMatchedId = if (LibrarySyncManager.isReady()) {
+            LibrarySyncManager.dao().getAllArtistsOnce().firstOrNull {
+                it.id.equals(artistId.toString(), ignoreCase = true) ||
+                        it.name.equals(artistName.trim(), ignoreCase = true) ||
+                        it.name.equals(cleanName, ignoreCase = true)
+            }?.id?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        } else null
+
+        // 2. Verify/resolve canonical MusicArtist item ID & UserData.IsFavorite in a single lightweight call
+        val resolvedId = localMatchedId ?: runCatching {
+            val direct = currentApi.get<org.jellyfin.sdk.model.api.BaseItemDto>(
+                pathTemplate = "/Items/$artistId",
+                queryParameters = mapOf(
+                    "userId" to currentUserId.toString(),
+                    "EnableUserData" to "true",
+                    "Fields" to "UserData"
+                )
+            ).content
+            direct.id
+        }.getOrElse {
+            runCatching {
+                val candidates = currentApi.get<BaseItemDtoQueryResult>(
+                    pathTemplate = "/Users/$currentUserId/Items",
+                    queryParameters = mapOf(
+                        "userId" to currentUserId.toString(),
+                        "SearchTerm" to cleanName,
+                        "IncludeItemTypes" to BaseItemKind.MUSIC_ARTIST.serialName,
+                        "Recursive" to "true",
+                        "EnableUserData" to "true",
+                        "Fields" to "UserData",
+                        "Limit" to "5"
+                    )
+                ).content.items
+                (candidates.firstOrNull { it.name.equals(artistName.trim(), ignoreCase = true) }
+                    ?: candidates.firstOrNull { it.name.equals(cleanName, ignoreCase = true) }
+                    ?: candidates.firstOrNull())?.id
+            }.getOrNull() ?: artistId
+        }
+
+        val isFav = syncTrackFavoriteStatus(resolvedId)
+        resolvedId to isFav
+    }
+
     suspend fun syncTrackFavoriteStatus(itemId: UUID): Boolean =
         withContext(Dispatchers.IO) {
             if (itemId in pendingFavoriteWrites) return@withContext (itemId in favoriteTrackIds)
@@ -3789,7 +3841,9 @@ object JellyfinManager {
                 val dto = currentApi.get<org.jellyfin.sdk.model.api.BaseItemDto>(
                     pathTemplate = "/Items/$itemId",
                     queryParameters = mapOf(
-                        "userId" to currentUserId.toString()
+                        "userId" to currentUserId.toString(),
+                        "EnableUserData" to "true",
+                        "Fields" to "UserData"
                     )
                 ).content
                 val isFav = dto.userData?.isFavorite == true
@@ -3850,6 +3904,9 @@ object JellyfinManager {
                     setLocalFavorite(itemId, !isFavorite)
                 } else {
                     recentFavoriteWrites[itemId] = System.currentTimeMillis()
+                    LocalSnapshotCache.invalidate("artist_detail_v4_$itemId")
+                    LocalSnapshotCache.invalidate("album_detail_$itemId")
+                    LocalSnapshotCache.invalidate("playlist_detail_v3_$itemId")
                     SmartPlaylistEvaluator.clearCache()
                 }
                 ok

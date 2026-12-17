@@ -68,8 +68,12 @@ fun GlobalMusicVideoOptionsSheet() {
     val video = MusicVideoMenuManager.selectedVideo ?: return
     val colors = AppTheme.colors
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    var isFavorite by remember(video.id) { mutableStateOf(false) }
+    val appScope = JellyfinManager.appScope
+    var isFavorite by remember(video.id) { mutableStateOf(JellyfinManager.isTrackFavorite(video.id)) }
+
+    androidx.compose.runtime.LaunchedEffect(video.id) {
+        isFavorite = JellyfinManager.syncTrackFavoriteStatus(video.id)
+    }
 
     ModalBottomSheet(
         onDismissRequest = { MusicVideoMenuManager.dismiss() },
@@ -241,22 +245,18 @@ fun GlobalMusicVideoOptionsSheet() {
                 label = if (isFavorite) "Favourited" else "Favourite",
                 iconTint = colors.ink,
                 onClick = {
+                    val targetId = video.id
                     val newState = !isFavorite
                     isFavorite = newState
-                    coroutineScope.launch {
-                        val success = JellyfinManager.setFavorite(video.id, newState)
+                    MusicVideoMenuManager.dismiss()
+                    appScope.launch {
+                        val success = JellyfinManager.setFavorite(targetId, newState)
                         if (!success) {
-                            isFavorite = !newState
-                            Toast.makeText(context, "Could not update favourite on server", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(
-                                context,
-                                if (newState) "Added to Favourites" else "Removed from Favourites",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                Toast.makeText(context, "Could not update favourite on server", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
-                    MusicVideoMenuManager.dismiss()
                 }
             )
             MusicVideoOptionMenuItem(

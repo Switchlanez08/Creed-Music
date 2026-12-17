@@ -64,14 +64,26 @@ fun GlobalArtistOptionsSheet() {
     val artist = ArtistMenuManager.selectedArtist ?: return
     val colors = AppTheme.colors
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    var isFavorite by remember(artist.id) { mutableStateOf(false) }
 
-    LaunchedEffect(artist.id) {
-        val detail = JellyfinManager.getArtistDetails(artist.id, artist.name)
-        if (detail != null) {
-            isFavorite = detail.isFavorite
+    var detail by remember(artist.id, artist.name) { mutableStateOf<JellyfinArtistDetail?>(null) }
+    var isFavorite by remember(artist.id, artist.name) {
+        mutableStateOf(JellyfinManager.isTrackFavorite(artist.id))
+    }
+    var isLoadingState by remember(artist.id, artist.name) { mutableStateOf(true) }
+
+    LaunchedEffect(artist.id, artist.name) {
+        isLoadingState = true
+        val localInstant = JellyfinManager.getInstantLocalArtistDetail(artist.id, artist.name)
+        if (localInstant != null) {
+            detail = localInstant
+            isFavorite = localInstant.isFavorite || JellyfinManager.isTrackFavorite(localInstant.id)
         }
+        val coreDetail = JellyfinManager.getArtistCoreDetails(artist.id, artist.name)
+        if (coreDetail != null) {
+            detail = coreDetail
+            isFavorite = coreDetail.isFavorite
+        }
+        isLoadingState = false
     }
 
     ModalBottomSheet(
@@ -148,17 +160,28 @@ fun GlobalArtistOptionsSheet() {
                 label = if (isFavorite) "Favourited" else "Favourite",
                 iconTint = colors.ink,
                 onClick = {
+                    val currentDetail = detail
+                    val targetId = currentDetail?.id ?: artist.id
                     val newState = !isFavorite
                     isFavorite = newState
-                    coroutineScope.launch {
-                        val success = JellyfinManager.setFavorite(artist.id, newState)
-                        if (!success) {
-                            isFavorite = !newState
-                            Toast.makeText(context, "Could not update favourite on server", Toast.LENGTH_SHORT).show()
+                    val updatedDetail = currentDetail?.copy(isFavorite = newState)
+                    detail = updatedDetail
+                    val appContext = context.applicationContext
+
+                    JellyfinManager.appScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                        val success = JellyfinManager.setFavorite(targetId, newState)
+                        if (success) {
+                            updatedDetail?.let { updated ->
+                                LocalSnapshotCache.write("artist_detail_v4_${updated.id}", updated)
+                                LocalSnapshotCache.write(
+                                    "artist_detail_v4_${updated.name.lowercase().trim()}",
+                                    updated
+                                )
+                            }
                         } else {
                             Toast.makeText(
-                                context,
-                                if (newState) "Added to Favourites" else "Removed from Favourites",
+                                appContext,
+                                "Could not update favourite on server",
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -175,26 +198,27 @@ private fun ArtistOptionMenuItem(
     icon: ImageVector,
     label: String,
     iconTint: Color = AppTheme.colors.ink,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 22.dp, vertical = 14.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = iconTint,
+            tint = if (enabled) iconTint else iconTint.copy(alpha = 0.4f),
             modifier = Modifier.size(23.dp)
         )
         Spacer(modifier = Modifier.width(18.dp))
         Text(
             text = label,
             fontSize = 16.sp,
-            color = AppTheme.colors.ink
+            color = if (enabled) AppTheme.colors.ink else AppTheme.colors.ink.copy(alpha = 0.4f)
         )
     }
 }
