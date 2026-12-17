@@ -1,6 +1,8 @@
 package com.creed.music
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -57,9 +59,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -199,11 +206,30 @@ fun HomeScreen(
 
     val colors = AppTheme.colors
 
+    var isMoreButtonVisible by remember { mutableStateOf(true) }
+    val moreButtonNestedScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -6f && !showMoreMenu) {
+                    isMoreButtonVisible = false
+                } else if (available.y > 6f) {
+                    isMoreButtonVisible = true
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    val moreButtonProgress by animateFloatAsState(
+        targetValue = if (isMoreButtonVisible || showMoreMenu) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "more_button_visibility"
+    )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
+            .nestedScroll(moreButtonNestedScroll)
     ) {
         if (isLoading) {
             Box(
@@ -743,25 +769,30 @@ fun HomeScreen(
             }
         }
 
-        // Static Floating Circular ⋮ Button (stays pinned top-right while "Home" scrolls)
-        IconButton(
-            onClick = { showMoreMenu = !showMoreMenu },
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(top = 18.dp, end = 16.dp)
-                .size(36.dp)
-                .shadow(elevation = 4.dp, shape = CircleShape)
-                .clip(CircleShape)
-                .background(colors.surfaceCard)
-        ) {
-
-        Icon(
-                imageVector = Icons.Filled.MoreVert,
-                contentDescription = "More",
-                tint = colors.ink,
-                modifier = Modifier.size(20.dp)
-            )
+        // Floating Circular ⋮ Button (hides when scrolling down, reappears immediately when scrolling up)
+        if (moreButtonProgress > 0.01f) {
+            IconButton(
+                onClick = { showMoreMenu = !showMoreMenu },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 18.dp, end = 16.dp)
+                    .graphicsLayer {
+                        alpha = moreButtonProgress
+                        translationY = -(1f - moreButtonProgress) * 56.dp.toPx()
+                    }
+                    .size(36.dp)
+                    .shadow(elevation = 4.dp, shape = CircleShape)
+                    .clip(CircleShape)
+                    .background(colors.surfaceCard)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.MoreVert,
+                    contentDescription = "More",
+                    tint = colors.ink,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
 
         // Translucent "More" Dropdown Menu (Settings / Account)
