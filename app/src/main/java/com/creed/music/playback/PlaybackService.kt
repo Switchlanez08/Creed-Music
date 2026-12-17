@@ -127,6 +127,11 @@ class PlaybackService : MediaSessionService() {
                     .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
                     .add(Player.COMMAND_SEEK_TO_PREVIOUS)
                     .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                    .add(Player.COMMAND_GET_DEVICE_VOLUME)
+                    .add(Player.COMMAND_SET_DEVICE_VOLUME)
+                    .add(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS)
+                    .add(Player.COMMAND_ADJUST_DEVICE_VOLUME)
+                    .add(Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS)
                     .build()
             }
 
@@ -136,7 +141,81 @@ class PlaybackService : MediaSessionService() {
                     Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
                     Player.COMMAND_SEEK_TO_PREVIOUS,
                     Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> PlayerManager.queue.isNotEmpty()
+                    Player.COMMAND_GET_DEVICE_VOLUME,
+                    Player.COMMAND_SET_DEVICE_VOLUME,
+                    Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,
+                    Player.COMMAND_ADJUST_DEVICE_VOLUME,
+                    Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS -> PcCastManager.isConnected
                     else -> super.isCommandAvailable(command)
+                }
+            }
+
+            override fun getDeviceInfo(): androidx.media3.common.DeviceInfo {
+                return if (PcCastManager.isConnected) {
+                    androidx.media3.common.DeviceInfo.Builder(
+                        androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE
+                    )
+                        .setMinVolume(0)
+                        .setMaxVolume(10)
+                        .build()
+                } else {
+                    super.getDeviceInfo()
+                }
+            }
+
+            override fun getDeviceVolume(): Int {
+                return if (PcCastManager.isConnected) {
+                    (PcCastManager.remoteVolume * 10f).toInt().coerceIn(0, 10)
+                } else {
+                    super.getDeviceVolume()
+                }
+            }
+
+            override fun setDeviceVolume(volume: Int) {
+                if (PcCastManager.isConnected) {
+                    PcCastManager.sendVolume((volume.coerceIn(0, 10)) / 10f)
+                } else {
+                    super.setDeviceVolume(volume)
+                }
+            }
+
+            override fun setDeviceVolume(volume: Int, flags: Int) {
+                if (PcCastManager.isConnected) {
+                    PcCastManager.sendVolume((volume.coerceIn(0, 10)) / 10f)
+                } else {
+                    super.setDeviceVolume(volume, flags)
+                }
+            }
+
+            override fun increaseDeviceVolume() {
+                if (PcCastManager.isConnected) {
+                    PcCastManager.stepVolume(+0.10f)
+                } else {
+                    super.increaseDeviceVolume()
+                }
+            }
+
+            override fun increaseDeviceVolume(flags: Int) {
+                if (PcCastManager.isConnected) {
+                    PcCastManager.stepVolume(+0.10f)
+                } else {
+                    super.increaseDeviceVolume(flags)
+                }
+            }
+
+            override fun decreaseDeviceVolume() {
+                if (PcCastManager.isConnected) {
+                    PcCastManager.stepVolume(-0.10f)
+                } else {
+                    super.decreaseDeviceVolume()
+                }
+            }
+
+            override fun decreaseDeviceVolume(flags: Int) {
+                if (PcCastManager.isConnected) {
+                    PcCastManager.stepVolume(-0.10f)
+                } else {
+                    super.decreaseDeviceVolume(flags)
                 }
             }
 

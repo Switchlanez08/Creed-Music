@@ -100,15 +100,25 @@ fun LyricsContent(
     }
 
     val isPlaying = PlayerManager.isPlaying
+    val isCasting = com.creed.music.PcCastManager.isConnected
     var livePosMs by remember { mutableLongStateOf(PlayerManager.currentPositionMs) }
-    LaunchedEffect(isPlaying) {
+
+    LaunchedEffect(isPlaying, isCasting) {
         if (!isPlaying) {
-            livePosMs = PlayerManager.exoPlayer?.currentPosition ?: PlayerManager.currentPositionMs
+            livePosMs = if (isCasting) {
+                com.creed.music.PcCastManager.remotePositionMs
+            } else {
+                PlayerManager.exoPlayer?.currentPosition ?: PlayerManager.currentPositionMs
+            }
             return@LaunchedEffect
         }
         while (true) {
             withFrameNanos {
-                val rawPos = PlayerManager.exoPlayer?.currentPosition ?: PlayerManager.currentPositionMs
+                val rawPos = if (com.creed.music.PcCastManager.isConnected) {
+                    com.creed.music.PcCastManager.interpolatedRemotePositionMs()
+                } else {
+                    PlayerManager.exoPlayer?.currentPosition ?: PlayerManager.currentPositionMs
+                }
                 // Ignore tiny 1-2ms clock jitter; apply real playback & seeks immediately
                 if (rawPos >= livePosMs || livePosMs - rawPos > 120L) livePosMs = rawPos
             }

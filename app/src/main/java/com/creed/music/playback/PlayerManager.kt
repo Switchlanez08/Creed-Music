@@ -1157,6 +1157,57 @@ object PlayerManager {
             autoplayQueue.first().imageUrl?.let { AnimatedCoverManager.prewarm(ctx, it) }
         }
     }
+    /** Updates active track metadata/UI/lyrics when a connected cast receiver advances on its own. */
+    fun syncRemoteTrack(index: Int) {
+        if (index !in queue.indices || index == currentIndex) return
+        val nextTrack = queue[index]
+        val prevTrack = currentTrack
+        if (prevTrack != null && prevTrack.id != nextTrack.id) {
+            NowPlayingHistory.record(
+                NowPlayingListItem(
+                    id = prevTrack.id.toString(),
+                    title = prevTrack.title,
+                    artist = prevTrack.artist,
+                    imageUrl = prevTrack.imageUrl,
+                    isExplicit = prevTrack.isExplicit
+                )
+            )
+        }
+        currentIndex = index
+        currentTrack = nextTrack
+        currentPositionMs = 0L
+        durationMs = 0L
+        notifyTrackStarted(nextTrack, 0L, completedPrevious = true)
+        prewarmUpcomingCover(queue, index)
+        updateLockScreenArtwork(nextTrack)
+        PlaybackService.refreshCustomLayout()
+        scope.launch {
+            JellyfinManager.syncTrackFavoriteStatus(nextTrack.id)
+            PlaybackService.refreshCustomLayout()
+        }
+    }
+
+    /** Promotes an autoplay track to currentTrack without re-sending PlayNow to the cast receiver. */
+    fun syncRemoteAutoplayTrack(autoplayIndex: Int) {
+        if (autoplayIndex !in autoplayQueue.indices) return
+        val nextTrack = autoplayQueue[autoplayIndex]
+        autoplayQueue = autoplayQueue.drop(autoplayIndex + 1)
+        val updatedQueue = queue + nextTrack
+        queue = updatedQueue
+        syncRemoteTrack(updatedQueue.lastIndex)
+        if (autoplayQueue.size < 5) {
+            refreshAutoplayQueue(nextTrack.id, force = true)
+        }
+    }
+
+    /** Appends and displays a track reported by the cast receiver when it wasn't in the local queue. */
+    fun syncRemoteExternalTrack(track: PlayingTrack) {
+        if (currentTrack?.id == track.id) return
+        val updatedQueue = queue + track
+        queue = updatedQueue
+        syncRemoteTrack(updatedQueue.lastIndex)
+    }
+
     fun playTracks(tracks: List<PlayingTrack>, startIndex: Int = 0, completedPrevious: Boolean = false) {
         val player = exoPlayer ?: return
         if (tracks.isEmpty() || startIndex !in tracks.indices) return

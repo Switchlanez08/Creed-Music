@@ -2442,6 +2442,40 @@ private fun CastChooserDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val dialogView = LocalView.current
+        DisposableEffect(dialogView) {
+            val dialogWindow = (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            val originalCallback = dialogWindow?.callback
+            if (dialogWindow != null && originalCallback != null) {
+                dialogWindow.callback = object : android.view.Window.Callback by originalCallback {
+                    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+                        if (PcCastManager.isConnected) {
+                            when (event.keyCode) {
+                                android.view.KeyEvent.KEYCODE_VOLUME_UP -> {
+                                    if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                                        PcCastManager.stepVolume(+0.10f)
+                                    }
+                                    return true
+                                }
+                                android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                                    if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                                        PcCastManager.stepVolume(-0.10f)
+                                    }
+                                    return true
+                                }
+                            }
+                        }
+                        return originalCallback.dispatchKeyEvent(event)
+                    }
+                }
+            }
+            onDispose {
+                if (dialogWindow != null && originalCallback != null) {
+                    dialogWindow.callback = originalCallback
+                }
+            }
+        }
+
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -2540,28 +2574,6 @@ private fun CastChooserDialog(onDismiss: () -> Unit) {
 
                 if (connected != null) {
                     Spacer(modifier = Modifier.height(14.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Volume",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = SoftInk,
-                            modifier = Modifier.padding(end = 10.dp)
-                        )
-                        androidx.compose.material3.Slider(
-                            value = PcCastManager.remoteVolume,
-                            onValueChange = { PcCastManager.sendVolume(it) },
-                            colors = androidx.compose.material3.SliderDefaults.colors(
-                                thumbColor = Ink,
-                                activeTrackColor = Ink,
-                                inactiveTrackColor = PillBg
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
                     Row(
                         horizontalArrangement = Arrangement.End,
                         modifier = Modifier.fillMaxWidth()

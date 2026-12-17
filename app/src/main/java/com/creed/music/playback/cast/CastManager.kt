@@ -37,6 +37,7 @@ import java.net.URI
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 enum class CastProtocol(val label: String) {
     CREED_CAST("Creed Cast"),
@@ -51,6 +52,7 @@ data class DiscoveredPcReceiver(
     val wsPort: Int = 8765,
     val protocol: CastProtocol = CastProtocol.CREED_CAST,
     val jellyfinSessionId: String? = null,
+    val jellyfinDeviceId: String? = null,
     val avTransportUrl: String? = null,
     val renderingControlUrl: String? = null,
     val avTransportServiceType: String = "urn:schemas-upnp-org:service:AVTransport:1",
@@ -90,9 +92,21 @@ object PcCastManager {
     var remoteVolume by mutableFloatStateOf(1f)
         private set
 
+    @Volatile
+    private var lastRemoteStatusElapsedMs: Long = 0L
+
+    fun interpolatedRemotePositionMs(): Long {
+        val base = remotePositionMs
+        if (!remoteIsPlaying || lastRemoteStatusElapsedMs <= 0L) return base
+        val elapsed = (android.os.SystemClock.elapsedRealtime() - lastRemoteStatusElapsedMs).coerceIn(0L, 2500L)
+        val dur = remoteDurationMs
+        return if (dur > 0L) (base + elapsed).coerceAtMost(dur) else (base + elapsed)
+    }
+
     private var webSocket: WebSocket? = null
     private var syncJob: Job? = null
     private var lastLoadedTrackId: String? = null
+    private var handledEndedTrackId: String? = null
 
     fun scanForPcReceivers() {
         if (isScanning) return
@@ -118,6 +132,7 @@ object PcCastManager {
     fun connect(device: DiscoveredPcReceiver) {
         disconnect(resumeLocal = false)
         lastLoadedTrackId = null
+        handledEndedTrackId = null
         val startPos = PlayerManager.currentPositionMs
         PlayerManager.exoPlayer?.pause()
 
@@ -168,6 +183,7 @@ object PcCastManager {
         webSocket = null
         connectedDevice = null
         remoteIsPlaying = false
+        PlayerManager.exoPlayer?.let { PlaybackService.updateSessionPlayer(it) }
 
         if (resumeLocal && PlayerManager.durationMs > 0L) {
             PlayerManager.seekToFraction((resumePos.toFloat() / PlayerManager.durationMs).coerceIn(0f, 1f))
@@ -233,6 +249,7 @@ object PcCastManager {
     fun sendSeek(positionMs: Long) {
         val device = connectedDevice ?: return
         remotePositionMs = positionMs
+        lastRemoteStatusElapsedMs = android.os.SystemClock.elapsedRealtime()
         when (device.protocol) {
             CastProtocol.CREED_CAST -> {
                 webSocket?.send(JSONObject().put("type", "SEEK").put("positionMs", positionMs).toString())
@@ -289,6 +306,12 @@ object PcCastManager {
         }
     }
 
+    fun stepVolume(delta: Float = 0.10f) {
+        if (!isConnected) return
+        val stepped = (((remoteVolume + delta) * 10f).roundToInt() / 10f).coerceIn(0f, 1f)
+        sendVolume(stepped)
+    }
+
     /* ───────────────────────────── 1. Creed Cast (UDP + WebSocket) ───────────────────────────── */
 
     private fun discoverCreedCastReceivers(): List<DiscoveredPcReceiver> {
@@ -341,6 +364,7 @@ object PcCastManager {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 scope.launch {
                     connectedDevice = device
+                    PlayerManager.exoPlayer?.let { PlaybackService.updateSessionPlayer(it) }
                     sendCreedCastFullState(startPositionMs = startPos, autoPlay = true)
                 }
             }
@@ -452,10 +476,41 @@ object PcCastManager {
                 remoteIsPlaying = obj.optBoolean("isPlaying", false)
                 remotePositionMs = obj.optLong("positionMs", 0L)
                 remoteDurationMs = obj.optLong("durationMs", 0L)
+                lastRemoteStatusElapsedMs = android.os.SystemClock.elapsedRealtime()
                 remoteVolume = obj.optDouble("volume", 1.0).toFloat()
                 PlayerManager.syncProgress()
+
+                val statusTrackId = obj.optString("trackId", "").replace("-", "").lowercase()
+                val currentPhoneId = PlayerManager.currentTrack?.id?.toString().orEmpty().replace("-", "").lowercase()
+                android.util.Log.d(
+                    "CastSyncDebug",
+                    "WS STATUS: statusTrackId=$statusTrackId currentPhoneId=$currentPhoneId ended=${obj.optBoolean("trackEnded", false)}"
+                )
+
+                // If the TV already moved to another queue track, sync the phone UI to match without restarting TV playback
+                if (statusTrackId.isNotBlank() &&
+                    currentPhoneId.isNotBlank() &&
+                    statusTrackId != currentPhoneId
+                ) {
+                    val matchIdx = PlayerManager.queue.indexOfFirst {
+                        it.id.toString().replace("-", "").lowercase() == statusTrackId
+                    }
+                    if (matchIdx != -1 && matchIdx != PlayerManager.currentIndex) {
+                        handledEndedTrackId = null
+                        PlayerManager.syncRemoteTrack(matchIdx)
+                        return
+                    }
+                }
+
+                // Guard trackEnded so it triggers skipNext once per finished track
                 if (obj.optBoolean("trackEnded", false)) {
-                    PlayerManager.skipNext(fromAutoAdvance = true)
+                    val finishedId = statusTrackId.ifBlank { currentPhoneId }
+                    if (finishedId.isNotBlank() && handledEndedTrackId != finishedId) {
+                        handledEndedTrackId = finishedId
+                        PlayerManager.skipNext(fromAutoAdvance = true)
+                    }
+                } else if (statusTrackId.isNotBlank() && statusTrackId == currentPhoneId) {
+                    handledEndedTrackId = null
                 }
             }
             "REQUEST_NEXT" -> {
@@ -483,9 +538,12 @@ object PcCastManager {
         val (baseUrl, token, userId) = JellyfinManager.getRemoteSessionCredentials() ?: return emptyList()
 
         return runCatching {
+            val auth = jellyfinAuthHeader(token)
             val req = Request.Builder()
                 .url("$baseUrl/Sessions?ControllableByUserId=$userId")
-                .addHeader("Authorization", jellyfinAuthHeader(token))
+                .addHeader("X-Emby-Token", token)
+                .addHeader("X-Emby-Authorization", auth)
+                .addHeader("Authorization", auth)
                 .get()
                 .build()
 
@@ -514,7 +572,8 @@ object PcCastManager {
                         name = displayName,
                         host = remoteEndpoint,
                         protocol = CastProtocol.JELLYFIN_REMOTE,
-                        jellyfinSessionId = sessionId
+                        jellyfinSessionId = sessionId,
+                        jellyfinDeviceId = deviceId.takeIf { it.isNotBlank() }
                     )
                 }
                 out
@@ -524,6 +583,7 @@ object PcCastManager {
 
     private fun connectJellyfinRemote(device: DiscoveredPcReceiver, startPos: Long) {
         connectedDevice = device
+        PlayerManager.exoPlayer?.let { PlaybackService.updateSessionPlayer(it) }
         remoteIsPlaying = true
         remotePositionMs = startPos
         remoteDurationMs = PlayerManager.durationMs
@@ -592,27 +652,49 @@ object PcCastManager {
 
     private fun startJellyfinStatusPolling(device: DiscoveredPcReceiver) {
         syncJob?.cancel()
-        val sid = device.jellyfinSessionId ?: return
+        var activeSid = device.jellyfinSessionId ?: return
+        val targetDeviceId = device.jellyfinDeviceId
         syncJob = scope.launch {
             while (isActive && connectedDevice?.id == device.id) {
-                delay(1200.milliseconds)
+                delay(600.milliseconds)
                 val (baseUrl, token, _) = JellyfinManager.getRemoteSessionCredentials() ?: continue
 
                 val status = withContext(Dispatchers.IO) {
                     runCatching {
+                        val auth = jellyfinAuthHeader(token)
                         val req = Request.Builder()
                             .url("$baseUrl/Sessions")
-                            .addHeader("Authorization", jellyfinAuthHeader(token))
+                            .addHeader("X-Emby-Token", token)
+                            .addHeader("X-Emby-Authorization", auth)
+                            .addHeader("Authorization", auth)
                             .get()
                             .build()
                         httpClient.newCall(req).execute().use { resp ->
-                            if (!resp.isSuccessful) return@runCatching null
+                            if (!resp.isSuccessful) {
+                                android.util.Log.w("CastSyncDebug", "JF /Sessions HTTP ${resp.code}")
+                                return@runCatching null
+                            }
                             val arr = JSONArray(resp.body?.string() ?: return@runCatching null)
+                            var matched: JSONObject? = null
                             for (i in 0 until arr.length()) {
                                 val obj = arr.optJSONObject(i) ?: continue
-                                if (obj.optString("Id") == sid) return@runCatching obj
+                                if (obj.optString("Id") == activeSid) {
+                                    matched = obj
+                                    break
+                                }
                             }
-                            null
+                            if (matched == null && !targetDeviceId.isNullOrBlank()) {
+                                for (i in 0 until arr.length()) {
+                                    val obj = arr.optJSONObject(i) ?: continue
+                                    if (obj.optString("DeviceId") == targetDeviceId) {
+                                        matched = obj
+                                        val rotatedId = obj.optString("Id", "")
+                                        if (rotatedId.isNotBlank()) activeSid = rotatedId
+                                        break
+                                    }
+                                }
+                            }
+                            matched
                         }
                     }.getOrNull()
                 } ?: continue
@@ -622,21 +704,93 @@ object PcCastManager {
                 if (playState != null) {
                     remoteIsPlaying = !playState.optBoolean("IsPaused", true)
                     remotePositionMs = playState.optLong("PositionTicks", 0L) / 10_000L
+                    lastRemoteStatusElapsedMs = android.os.SystemClock.elapsedRealtime()
                     val vol = playState.optInt("VolumeLevel", -1)
                     if (vol in 0..100) remoteVolume = vol / 100f
                 }
                 if (nowPlaying != null) {
                     val runTicks = nowPlaying.optLong("RunTimeTicks", 0L)
                     if (runTicks > 0L) remoteDurationMs = runTicks / 10_000L
-                    val playingId = nowPlaying.optString("Id", "")
-                    if (playingId.isNotBlank() && lastLoadedTrackId != null && playingId != lastLoadedTrackId) {
-                        val matchingIdx = PlayerManager.queue.indexOfFirst { it.id.toString() == playingId }
+                    val rawPlayingId = nowPlaying.optString("Id", "")
+                    val playingName = nowPlaying.optString("Name", "")
+                    val normPlayingId = rawPlayingId.replace("-", "").lowercase()
+                    val normCurrentId = PlayerManager.currentTrack?.id?.toString()?.replace("-", "")?.lowercase()
+
+                    android.util.Log.d(
+                        "CastSyncDebug",
+                        "JF poll: playingId=$normPlayingId name='$playingName' currentPhoneId=$normCurrentId queueSize=${PlayerManager.queue.size}"
+                    )
+
+                    if (normPlayingId.isNotBlank() && normPlayingId != normCurrentId) {
+                        val matchingIdx = PlayerManager.queue.indexOfFirst {
+                            it.id.toString().replace("-", "").lowercase() == normPlayingId
+                        }.takeIf { it != -1 } ?: PlayerManager.queue.indexOfFirst {
+                            playingName.isNotBlank() && it.title.equals(playingName, ignoreCase = true)
+                        }
+
                         if (matchingIdx != -1 && matchingIdx != PlayerManager.currentIndex) {
-                            lastLoadedTrackId = playingId
+                            lastLoadedTrackId = normPlayingId
                             withContext(Dispatchers.Main) {
-                                PlayerManager.playTracks(PlayerManager.queue, matchingIdx)
+                                PlayerManager.syncRemoteTrack(matchingIdx)
+                            }
+                        } else {
+                            val autoIdx = PlayerManager.autoplayQueue.indexOfFirst {
+                                it.id.toString().replace("-", "").lowercase() == normPlayingId ||
+                                        (playingName.isNotBlank() && it.title.equals(playingName, ignoreCase = true))
+                            }
+                            if (autoIdx != -1) {
+                                lastLoadedTrackId = normPlayingId
+                                withContext(Dispatchers.Main) {
+                                    PlayerManager.syncRemoteAutoplayTrack(autoIdx)
+                                }
+                            } else {
+                                // Build PlayingTrack directly from Jellyfin's NowPlayingItem so phone UI always updates
+                                val parsedUuid = runCatching {
+                                    val dashed = if (normPlayingId.length == 32) {
+                                        "${normPlayingId.substring(0, 8)}-${normPlayingId.substring(8, 12)}-${normPlayingId.substring(12, 16)}-${normPlayingId.substring(16, 20)}-${normPlayingId.substring(20)}"
+                                    } else rawPlayingId
+                                    java.util.UUID.fromString(dashed)
+                                }.getOrNull()
+
+                                if (parsedUuid != null && playingName.isNotBlank()) {
+                                    val artistsArr = nowPlaying.optJSONArray("Artists")
+                                    val artistStr = if (artistsArr != null && artistsArr.length() > 0) {
+                                        (0 until artistsArr.length()).mapNotNull { artistsArr.optString(it).takeIf { s -> s.isNotBlank() } }.joinToString(", ")
+                                    } else {
+                                        nowPlaying.optString("AlbumArtist", "Unknown Artist")
+                                    }
+                                    val albumStr = nowPlaying.optString("Album", "")
+                                    val albumIdStr = nowPlaying.optString("AlbumId", "").ifBlank { normPlayingId }
+                                    val (baseUrl, _, _) = JellyfinManager.getRemoteSessionCredentials() ?: Triple("", "", "")
+                                    val artUrl = if (baseUrl.isNotBlank()) "$baseUrl/Items/$albumIdStr/Images/Primary?maxWidth=800&quality=90" else null
+                                    val container = nowPlaying.optString("Container", "").lowercase()
+                                    val isLosslessItem = container in listOf("flac", "alac", "wav", "aiff")
+
+                                    val remoteTrack = PlayingTrack(
+                                        id = parsedUuid,
+                                        title = playingName,
+                                        artist = artistStr,
+                                        albumTitle = albumStr,
+                                        imageUrl = artUrl,
+                                        isLossless = isLosslessItem,
+                                        losslessLabel = if (isLosslessItem) "Lossless" else null
+                                    )
+                                    lastLoadedTrackId = normPlayingId
+                                    withContext(Dispatchers.Main) {
+                                        PlayerManager.syncRemoteExternalTrack(remoteTrack)
+                                    }
+                                }
                             }
                         }
+                    }
+                }
+                else if (lastLoadedTrackId != null &&
+                    remoteDurationMs > 0L &&
+                    remotePositionMs >= (remoteDurationMs - 2500L)
+                ) {
+                    lastLoadedTrackId = null
+                    withContext(Dispatchers.Main) {
+                        PlayerManager.skipNext(fromAutoAdvance = true)
                     }
                 }
                 PlayerManager.syncProgress()
@@ -825,6 +979,7 @@ object PcCastManager {
 
     private fun connectUpnpDlna(device: DiscoveredPcReceiver, startPos: Long) {
         connectedDevice = device
+        PlayerManager.exoPlayer?.let { PlaybackService.updateSessionPlayer(it) }
         remoteIsPlaying = true
         remotePositionMs = startPos
         remoteDurationMs = PlayerManager.durationMs
@@ -928,8 +1083,11 @@ object PcCastManager {
         val st = device.avTransportServiceType
         syncJob = scope.launch {
             var sawPlaying = false
+            var prevPolledPosMs = 0L
+            var prevPolledDurMs = 0L
+
             while (isActive && connectedDevice?.id == device.id) {
-                delay(1200.milliseconds)
+                delay(1000.milliseconds)
                 val posResp = withContext(Dispatchers.IO) {
                     sendSoapAction(
                         controlUrl = avUrl,
@@ -947,24 +1105,55 @@ object PcCastManager {
                     )
                 }
 
+                var newPosMs: Long? = null
+                var newDurMs: Long? = null
                 if (posResp != null) {
                     val relTime = extractXmlTagValue(posResp, "RelTime")
                     val trackDur = extractXmlTagValue(posResp, "TrackDuration")
-                    parseDlnaTimeMs(relTime)?.let { remotePositionMs = it }
-                    parseDlnaTimeMs(trackDur)?.takeIf { it > 0L }?.let { remoteDurationMs = it }
+                    newPosMs = parseDlnaTimeMs(relTime)
+                    newDurMs = parseDlnaTimeMs(trackDur)?.takeIf { it > 0L }
                 }
 
                 val state = transportResp?.let { extractXmlTagValue(it, "CurrentTransportState") } ?: ""
+                android.util.Log.d(
+                    "CastSyncDebug",
+                    "DLNA poll: state=$state pos=$newPosMs dur=$newDurMs prevPos=$prevPolledPosMs prevDur=$prevPolledDurMs"
+                )
+
+                val endedByState = sawPlaying &&
+                        (state.equals("STOPPED", ignoreCase = true) || state.equals("NO_MEDIA_PRESENT", ignoreCase = true))
+                val endedByRollover = sawPlaying &&
+                        newPosMs != null &&
+                        prevPolledDurMs > 5000L &&
+                        prevPolledPosMs >= (prevPolledDurMs - 3500L) &&
+                        newPosMs < 2500L
+
+                if (endedByState || endedByRollover) {
+                    sawPlaying = false
+                    prevPolledPosMs = 0L
+                    prevPolledDurMs = 0L
+                    remotePositionMs = 0L
+                    PlayerManager.skipNext(fromAutoAdvance = true)
+                    sendUpnpDlnaFullState(device, 0L, autoPlay = true)
+                    PlayerManager.syncProgress()
+                    continue
+                }
+
+                if (newPosMs != null) {
+                    remotePositionMs = newPosMs
+                    prevPolledPosMs = newPosMs
+                    lastRemoteStatusElapsedMs = android.os.SystemClock.elapsedRealtime()
+                }
+                if (newDurMs != null) {
+                    remoteDurationMs = newDurMs
+                    prevPolledDurMs = newDurMs
+                }
+
                 if (state.equals("PLAYING", ignoreCase = true)) {
                     remoteIsPlaying = true
                     sawPlaying = true
                 } else if (state.equals("PAUSED_PLAYBACK", ignoreCase = true)) {
                     remoteIsPlaying = false
-                } else if (state.equals("STOPPED", ignoreCase = true) && sawPlaying) {
-                    sawPlaying = false
-                    remoteIsPlaying = false
-                    PlayerManager.skipNext(fromAutoAdvance = true)
-                    sendUpnpDlnaFullState(device, 0L, autoPlay = true)
                 }
                 PlayerManager.syncProgress()
             }
