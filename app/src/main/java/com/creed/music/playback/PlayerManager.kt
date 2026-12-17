@@ -573,7 +573,18 @@ object PlayerManager {
     }
     private fun buildSingleExoPlayer(appCtx: Context, cacheLimitMb: Int, attachMainListeners: Boolean): ExoPlayer {
         val mediaSourceFactory = createCacheOrHttpMediaSourceFactory(appCtx, cacheLimitMb)
-        val renderersFactory = DefaultRenderersFactory(appCtx).apply {
+        val renderersFactory = object : DefaultRenderersFactory(appCtx) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): androidx.media3.exoplayer.audio.AudioSink {
+                return androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(true)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build()
+            }
+        }.apply {
             setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         }
         val audioAttributes = AudioAttributes.Builder()
