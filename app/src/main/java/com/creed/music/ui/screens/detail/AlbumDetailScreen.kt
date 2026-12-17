@@ -2,6 +2,7 @@ package com.creed.music
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -101,7 +103,12 @@ fun AlbumDetailScreen(
     var isLoading by remember { mutableStateOf(albumId != null) }
     var showFullNotesSheet by remember { mutableStateOf(false) }
     var showAlbumMenu by remember { mutableStateOf(false) }
+    var showMoreByArtistGrid by remember { mutableStateOf(false) }
     var isFavorite by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = showMoreByArtistGrid) {
+        showMoreByArtistGrid = false
+    }
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -847,7 +854,7 @@ fun AlbumDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onArtistClick(displayArtist, displayArtistId) }
+                                    .clickable { showMoreByArtistGrid = true }
                                     .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 10.dp)
                             ) {
                                 Text(
@@ -954,6 +961,136 @@ fun AlbumDetailScreen(
                         tint = colors.ink,
                         modifier = Modifier.size(20.dp)
                     )
+                }
+            }
+
+            // Full-Screen 2-Column Grid Sub-Page for "More by [Artist]"
+            if (showMoreByArtistGrid) {
+                val moreAlbumsList = detail?.moreByArtist ?: emptyList()
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.background)
+                        .statusBarsPadding()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = if (hideBackButton) 14.dp else 10.dp)
+                    ) {
+                        if (!hideBackButton) {
+                            IconButton(
+                                onClick = { showMoreByArtistGrid = false },
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .size(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = colors.ink,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "More by $displayArtist",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = if (hideBackButton) 12.dp else 44.dp)
+                        )
+                    }
+                    LazyColumn(
+                        contentPadding = PaddingValues(bottom = 170.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(moreAlbumsList.chunked(2)) { pair ->
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            ) {
+                                pair.forEach { otherAlbum ->
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .combinedClickable(
+                                                onClick = {
+                                                    showMoreByArtistGrid = false
+                                                    onAlbumClick(otherAlbum)
+                                                },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    AlbumMenuManager.open(otherAlbum)
+                                                }
+                                            )
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(colors.surfaceCard)
+                                        ) {
+                                            if (otherAlbum.imageUrl != null) {
+                                                StaticOriginalImage(
+                                                    imageUrl = otherAlbum.imageUrl,
+                                                    contentDescription = otherAlbum.title,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(top = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = otherAlbum.title,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = colors.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (otherAlbum.isExplicit) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier
+                                                        .padding(start = 5.dp)
+                                                        .size(14.dp)
+                                                        .clip(RoundedCornerShape(3.dp))
+                                                        .background(colors.ink)
+                                                ) {
+                                                    Text(
+                                                        "E",
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = colors.background
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = otherAlbum.artist,
+                                            fontSize = 13.sp,
+                                            color = colors.softInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
         }
