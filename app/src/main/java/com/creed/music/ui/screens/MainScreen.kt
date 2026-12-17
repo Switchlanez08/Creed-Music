@@ -180,8 +180,23 @@ fun MainScreen() {
             containerColor = scaffoldBg,
             contentWindowInsets = WindowInsets(0.dp),
             bottomBar = {
+                val resolvedBarColors = if (isAdaptiveScreenOnTop && topImageUrl != null) {
+                    val baseBg = chromeColors.background.copy(alpha = 1f)
+                    val liftedPill = Color(
+                        red = (baseBg.red * 0.88f + chromeColors.ink.red * 0.12f).coerceIn(0f, 1f),
+                        green = (baseBg.green * 0.88f + chromeColors.ink.green * 0.12f).coerceIn(0f, 1f),
+                        blue = (baseBg.blue * 0.88f + chromeColors.ink.blue * 0.12f).coerceIn(0f, 1f),
+                        alpha = 0.96f
+                    )
+                    chromeColors.copy(
+                        floatingBar = liftedPill,
+                        border = chromeColors.ink.copy(alpha = 0.14f)
+                    )
+                } else {
+                    chromeColors
+                }
                 androidx.compose.runtime.CompositionLocalProvider(
-                    com.creed.music.ui.theme.LocalAppColors provides chromeColors
+                    com.creed.music.ui.theme.LocalAppColors provides resolvedBarColors
                 ) {
                     val barColors = AppTheme.colors
                     Column(
