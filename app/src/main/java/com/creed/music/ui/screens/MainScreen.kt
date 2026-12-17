@@ -136,14 +136,16 @@ fun MainScreen() {
 
     val topDestination = detailStack.lastOrNull()
     val isAdaptiveScreenOnTop = com.creed.music.AppSettingsManager.adaptiveBackgroundEnabled &&
-            (topDestination is DetailDestination.Album ||
+            (showNowPlaying ||
+                    topDestination is DetailDestination.Album ||
                     topDestination is DetailDestination.Artist ||
                     topDestination is DetailDestination.Playlist)
 
-    val topImageUrl = when (topDestination) {
-        is DetailDestination.Album -> topDestination.album.imageUrl
-        is DetailDestination.Playlist -> topDestination.playlist.imageUrl
-        is DetailDestination.Artist -> com.creed.music.ActiveScreenTheme.activeTopUrl
+    val topImageUrl = when {
+        showNowPlaying -> com.creed.music.PlayerManager.currentTrack?.imageUrl
+        topDestination is DetailDestination.Album -> topDestination.album.imageUrl
+        topDestination is DetailDestination.Playlist -> topDestination.playlist.imageUrl
+        topDestination is DetailDestination.Artist -> com.creed.music.ActiveScreenTheme.activeTopUrl
         else -> null
     }
 
@@ -704,13 +706,23 @@ fun MainScreen() {
                 }
             )
         }
-        // 4. Global Context Option Sheets
-        com.creed.music.GlobalSongOptionsSheet()
-        com.creed.music.GlobalAlbumOptionsSheet()
-        com.creed.music.GlobalArtistOptionsSheet()
-        com.creed.music.GlobalMusicVideoOptionsSheet()
-        com.creed.music.GlobalPlaylistOptionsSheet()
-        com.creed.music.GlobalAddToPlaylistSheet()
+        // 4. Global Context Option Sheets (match the exact background color of the active screen)
+        val exactBg = chromeColors.background.copy(alpha = 1f)
+        val opaqueSheetColors = chromeColors.copy(
+            background = exactBg,
+            surfaceCard = exactBg,
+            floatingBar = exactBg
+        )
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.creed.music.ui.theme.LocalAppColors provides opaqueSheetColors
+        ) {
+            com.creed.music.GlobalSongOptionsSheet()
+            com.creed.music.GlobalAlbumOptionsSheet()
+            com.creed.music.GlobalArtistOptionsSheet()
+            com.creed.music.GlobalMusicVideoOptionsSheet()
+            com.creed.music.GlobalPlaylistOptionsSheet()
+            com.creed.music.GlobalAddToPlaylistSheet()
+        }
     }
 }
 @Preview(showBackground = true)
