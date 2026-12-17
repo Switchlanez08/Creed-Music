@@ -244,6 +244,7 @@ object PlayerManager {
                 syncFullQueueToExoPlayer(keepCurrentPlayback = true)
             }
         }
+        savePlaybackSession(force = true)
         PlaybackService.refreshCustomLayout()
     }
 
@@ -257,6 +258,7 @@ object PlayerManager {
             cancelActiveCrossfade()
         }
         syncExoRepeatMode()
+        savePlaybackSession(force = true)
         PlaybackService.refreshCustomLayout()
     }
 
@@ -308,6 +310,137 @@ object PlayerManager {
         }
     }
 
+    private const val SESSION_PREFS_NAME = "playback_session_prefs"
+    private const val KEY_SESSION_JSON = "saved_playback_session_v1"
+    private var lastSessionSaveElapsedMs: Long = 0L
+
+    private fun savePlaybackSession(force: Boolean = false) {
+        val ctx = appContext ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && now - lastSessionSaveElapsedMs < 4_000L) return
+        lastSessionSaveElapsedMs = now
+
+        val active = currentTrack
+        if (queue.isEmpty() || active == null || active.albumTitle.equals("Radio", ignoreCase = true)) {
+            if (queue.isEmpty()) {
+                ctx.getSharedPreferences(SESSION_PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit().remove(KEY_SESSION_JSON).apply()
+            }
+            return
+        }
+
+        val livePos = exoPlayer?.currentPosition?.takeIf { it > 0L } ?: currentPositionMs
+        runCatching {
+            val arr = org.json.JSONArray()
+            queue.forEach { t ->
+                arr.put(
+                    org.json.JSONObject().apply {
+                        put("id", t.id.toString())
+                        put("title", t.title)
+                        put("artist", t.artist)
+                        put("albumTitle", t.albumTitle ?: "")
+                        put("imageUrl", t.imageUrl ?: "")
+                        put("isLossless", t.isLossless)
+                        put("losslessLabel", t.losslessLabel ?: "")
+                        put("audioDetails", t.audioDetails ?: "")
+                        put("isExplicit", t.isExplicit)
+                        put("isVideo", t.isVideo)
+                    }
+                )
+            }
+            val root = org.json.JSONObject().apply {
+                put("currentIndex", currentIndex.coerceIn(0, queue.lastIndex))
+                put("positionMs", livePos.coerceAtLeast(0L))
+                put("durationMs", durationMs.coerceAtLeast(0L))
+                put("shuffle", isShuffleEnabled)
+                put("repeatMode", repeatMode.name)
+                put("queue", arr)
+            }
+            ctx.getSharedPreferences(SESSION_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_SESSION_JSON, root.toString())
+                .apply()
+        }
+    }
+
+    private fun restorePlaybackSession(appCtx: Context) {
+        if (currentTrack != null || queue.isNotEmpty()) return
+        val raw = appCtx.getSharedPreferences(SESSION_PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SESSION_JSON, null) ?: return
+
+        runCatching {
+            val root = org.json.JSONObject(raw)
+            val arr = root.optJSONArray("queue") ?: return
+            if (arr.length() == 0) return
+
+            val restoredQueue = mutableListOf<PlayingTrack>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = runCatching { UUID.fromString(obj.getString("id")) }.getOrNull() ?: continue
+                restoredQueue.add(
+                    PlayingTrack(
+                        id = id,
+                        title = obj.optString("title", "Unknown"),
+                        artist = obj.optString("artist", "Unknown Artist"),
+                        albumTitle = obj.optString("albumTitle", ""),
+                        imageUrl = obj.optString("imageUrl").takeIf { it.isNotEmpty() },
+                        isLossless = obj.optBoolean("isLossless", false),
+                        losslessLabel = obj.optString("losslessLabel").takeIf { it.isNotEmpty() },
+                        audioDetails = obj.optString("audioDetails").takeIf { it.isNotEmpty() },
+                        isExplicit = obj.optBoolean("isExplicit", false),
+                        isVideo = obj.optBoolean("isVideo", false)
+                    )
+                )
+            }
+            if (restoredQueue.isEmpty()) return
+
+            val savedIdx = root.optInt("currentIndex", 0).coerceIn(0, restoredQueue.lastIndex)
+            val savedPos = root.optLong("positionMs", 0L).coerceAtLeast(0L)
+            val savedDur = root.optLong("durationMs", 0L).coerceAtLeast(0L)
+            val savedShuffle = root.optBoolean("shuffle", false)
+            val savedRepeat = runCatching {
+                RepeatMode.valueOf(root.optString("repeatMode", RepeatMode.OFF.name))
+            }.getOrDefault(RepeatMode.OFF)
+
+            val track = restoredQueue[savedIdx]
+            queue = restoredQueue
+            currentIndex = savedIdx
+            currentTrack = track
+            currentPositionMs = savedPos
+            durationMs = savedDur
+            isShuffleEnabled = savedShuffle
+            repeatMode = savedRepeat
+            isPlaying = false
+
+            val player = exoPlayer ?: return
+            val mediaUri = resolveTrackUri(track) ?: return
+            player.stop()
+            player.clearMediaItems()
+            if (shouldUseFullQueueGapless(restoredQueue)) {
+                val items = restoredQueue.mapNotNull { t ->
+                    resolveTrackUri(t)?.let { uri -> buildMediaItem(t, uri) }
+                }
+                if (items.size == restoredQueue.size) {
+                    player.setMediaItems(items, savedIdx, savedPos)
+                } else {
+                    player.setMediaItem(buildMediaItem(track, mediaUri), savedPos)
+                }
+            } else {
+                player.setMediaItem(buildMediaItem(track, mediaUri), savedPos)
+            }
+            syncExoRepeatMode()
+            player.playWhenReady = false
+            player.prepare()
+            updateLockScreenArtwork(track)
+            PlaybackService.refreshCustomLayout()
+
+            if (isAutoplayEnabled) {
+                val seedId = restoredQueue.lastOrNull()?.id ?: track.id
+                refreshAutoplayQueue(seedId)
+            }
+        }
+    }
+
     fun init(context: Context) {
         val appCtx = context.applicationContext
         appContext = appCtx
@@ -318,6 +451,7 @@ object PlayerManager {
         if (exoPlayer == null || activeCacheLimitMb != desiredMb) {
             buildOrRebuildPlayer(appCtx, desiredMb)
         }
+        restorePlaybackSession(appCtx)
         startCrossfadeMonitor()
         startProgressReporter()
         connectMediaController(appCtx)
@@ -513,6 +647,9 @@ object PlayerManager {
 
         override fun onIsPlayingChanged(playing: Boolean) {
             PlayerManager.isPlaying = playing
+            if (!playing) {
+                savePlaybackSession(force = true)
+            }
             val track = currentTrack ?: return
             val pos = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: currentPositionMs
             if (reportedTrackId == track.id) {
@@ -927,6 +1064,7 @@ object PlayerManager {
         player.volume = effectiveGain(currentSoundCheckGain)
         fetchAndApplySoundCheck(nextTrack.id, isIncoming = false)
 
+        savePlaybackSession(force = true)
         notifyTrackStarted(nextTrack, 0L, completedPrevious = true, previousPositionMs = finishedMs)
         prewarmUpcomingCover(queue, newIndex)
         updateLockScreenArtwork(nextTrack)
@@ -1091,6 +1229,7 @@ object PlayerManager {
                 player.play()
             }
         }
+        savePlaybackSession(force = true)
         updateLockScreenArtwork(track)
         PlaybackService.refreshCustomLayout()
         scope.launch {
@@ -1109,6 +1248,26 @@ object PlayerManager {
             player.pause()
             incomingPlayer?.pause()
         } else {
+            // If session was restored before JellyfinManager initialized, prepare now on first Play tap
+            if (player.mediaItemCount == 0 && currentTrack != null) {
+                val track = currentTrack!!
+                val mediaUri = resolveTrackUri(track) ?: return
+                val resumePos = currentPositionMs.coerceAtLeast(0L)
+                if (shouldUseFullQueueGapless(queue)) {
+                    val items = queue.mapNotNull { t ->
+                        resolveTrackUri(t)?.let { uri -> buildMediaItem(t, uri) }
+                    }
+                    if (items.size == queue.size && currentIndex in queue.indices) {
+                        player.setMediaItems(items, currentIndex, resumePos)
+                    } else {
+                        player.setMediaItem(buildMediaItem(track, mediaUri), resumePos)
+                    }
+                } else {
+                    player.setMediaItem(buildMediaItem(track, mediaUri), resumePos)
+                }
+                syncExoRepeatMode()
+                player.prepare()
+            }
             player.play()
             if (isCrossfading) incomingPlayer?.play()
         }
@@ -1185,6 +1344,7 @@ object PlayerManager {
             val targetMs = (fraction.coerceIn(0f, 1f) * durationMs).toLong()
             player.seekTo(targetMs)
             currentPositionMs = targetMs
+            savePlaybackSession(force = true)
             currentTrack?.let { track ->
                 scope.launch {
                     JellyfinManager.reportPlaybackProgress(
@@ -1213,6 +1373,9 @@ object PlayerManager {
         if (player.duration > 0L) {
             durationMs = player.duration
         }
+        if (player.isPlaying) {
+            savePlaybackSession(force = false)
+        }
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
@@ -1230,6 +1393,7 @@ object PlayerManager {
         } else if (fromIndex > currentIndex && toIndex <= currentIndex) {
             currentIndex += 1
         }
+        savePlaybackSession(force = true)
         prewarmUpcomingCover(mutable, currentIndex)
         syncFullQueueToExoPlayer(keepCurrentPlayback = true)
     }
@@ -1246,6 +1410,7 @@ object PlayerManager {
             addAll(insertPos, tracks)
         }
         queue = updatedQueue
+        savePlaybackSession(force = true)
         prewarmUpcomingCover(updatedQueue, currentIndex)
         syncFullQueueToExoPlayer(keepCurrentPlayback = true)
     }
@@ -1259,6 +1424,7 @@ object PlayerManager {
         if (isCrossfading) cancelActiveCrossfade()
         val updatedQueue = queue + tracks
         queue = updatedQueue
+        savePlaybackSession(force = true)
         prewarmUpcomingCover(updatedQueue, currentIndex)
         syncFullQueueToExoPlayer(keepCurrentPlayback = true)
         if (isAutoplayEnabled) {
