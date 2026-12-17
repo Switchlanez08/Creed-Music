@@ -478,19 +478,21 @@ fun SearchScreen(
                                 )
                             }
                             is RecentSearchItem.Song -> {
-                                SearchResultRow(
-                                    title = recent.track.title,
-                                    subtitle = "Song · ${recent.track.artist}",
-                                    imageUrl = recent.track.imageUrl,
-                                    isExplicit = recent.track.isExplicit,
-                                    showMoreIcon = false,
-                                    onClick = {
-                                        PlayerManager.playTracks(listOf(recent.track), 0)
-                                    },
-                                    onLongClick = {
-                                        SongMenuManager.open(recent.track)
-                                    }
-                                )
+                                SwipeableSongRow(track = recent.track) {
+                                    SearchResultRow(
+                                        title = recent.track.title,
+                                        subtitle = "Song · ${recent.track.artist}",
+                                        imageUrl = recent.track.imageUrl,
+                                        isExplicit = recent.track.isExplicit,
+                                        showMoreIcon = false,
+                                        onClick = {
+                                            PlayerManager.playTracks(listOf(recent.track), 0)
+                                        },
+                                        onLongClick = {
+                                            SongMenuManager.open(recent.track)
+                                        }
+                                    )
+                                }
                             }
                             is RecentSearchItem.Album -> {
                                 SearchResultRow(
@@ -569,20 +571,22 @@ fun SearchScreen(
                     }
 // Songs Section
                     itemsIndexed(searchResults.songs, key = { idx, song -> "song_${song.id}$idx" }) { index, song ->
-                        SearchResultRow(
-                            title = song.title,
-                            subtitle = "Song · ${song.artist}",
-                            imageUrl = song.imageUrl,
-                            isExplicit = song.isExplicit,
-                            showMoreIcon = false,
-                            onClick = {
-                                RecentSearchStore.record(RecentSearchItem.Song(song))
-                                PlayerManager.playTracks(searchResults.songs, index)
-                            },
-                            onLongClick = {
-                                SongMenuManager.open(song)
-                            }
-                        )
+                        SwipeableSongRow(track = song) {
+                            SearchResultRow(
+                                title = song.title,
+                                subtitle = "Song · ${song.artist}",
+                                imageUrl = song.imageUrl,
+                                isExplicit = song.isExplicit,
+                                showMoreIcon = false,
+                                onClick = {
+                                    RecentSearchStore.record(RecentSearchItem.Song(song))
+                                    PlayerManager.playTracks(searchResults.songs, index)
+                                },
+                                onLongClick = {
+                                    SongMenuManager.open(song)
+                                }
+                            )
+                        }
                     }
 // Playlists Section
                     items(searchResults.playlists, key = { "pl${it.id}" }) { playlist ->

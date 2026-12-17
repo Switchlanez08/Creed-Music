@@ -678,22 +678,24 @@ fun AlbumDetailScreen(
                                     )
                             )
                         }
-                        AlbumTrackRow(
-                            trackId = track.id,
-                            trackNumber = track.trackNumber,
-                            title = track.title,
-                            trackArtist = track.artist,
-                            albumArtist = displayArtist,
-                            isExplicit = track.isExplicit,
-                            isPopular = track.isPopular,
-                            isCurrentTrack = PlayerManager.currentTrack?.id == track.id,
-                            onClick = {
-                                PlayerManager.playTracks(playableTracks, index)
-                            },
-                            onLongClick = {
-                                SongMenuManager.open(playableTracks[index])
-                            }
-                        )
+                        SwipeableSongRow(track = playableTracks[index]) {
+                            AlbumTrackRow(
+                                trackId = track.id,
+                                trackNumber = track.trackNumber,
+                                title = track.title,
+                                trackArtist = track.artist,
+                                albumArtist = displayArtist,
+                                isExplicit = track.isExplicit,
+                                isPopular = track.isPopular,
+                                isCurrentTrack = PlayerManager.currentTrack?.id == track.id,
+                                onClick = {
+                                    PlayerManager.playTracks(playableTracks, index)
+                                },
+                                onLongClick = {
+                                    SongMenuManager.open(playableTracks[index])
+                                }
+                            )
+                        }
                     }
                     if (displayTracks.isNotEmpty()) {
                         item {

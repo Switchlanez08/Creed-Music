@@ -1049,7 +1049,7 @@ private fun ArtworkContent(
         ) {
             HorizontalPager(
                 state = pagerState,
-                key = { page -> queue.getOrNull(page)?.id?.toString() ?: "page_$page" },
+                key = { page -> "${queue.getOrNull(page)?.id?.toString() ?: "page"}_$page" },
                 userScrollEnabled = !isVideoFullscreen && pageCount > 1 && !isDismissDragging && !verticalGestureLock,
                 contentPadding = PaddingValues(horizontal = if (isVideo) 22.dp else 18.dp),
                 pageSpacing = 16.dp,
@@ -1382,7 +1382,7 @@ private fun QueueContent(
                 }
                 itemsIndexed(
                     items = optimisticEntries,
-                    key = { _, entry -> "cont_${entry.item.id}" },
+                    key = { _, entry -> "cont_${entry.item.id}_${entry.originalIndex}" },
                     contentType = { _, _ -> "song_row" }
                 ) { idx, entry ->
                     val isBeingDragged = draggingId == entry.item.id

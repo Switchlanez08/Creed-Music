@@ -634,17 +634,18 @@ fun PlaylistTrackRow(
 ) {
     val colors = AppTheme.colors
     val haptic = LocalHapticFeedback.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    SongMenuManager.open(track)
-                }
-            )
-    ) {
+    SwipeableSongRow(track = track) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        SongMenuManager.open(track)
+                    }
+                )
+        ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
@@ -737,10 +738,11 @@ fun PlaylistTrackRow(
                 )
             }
         }
-        HorizontalDivider(
-            color = colors.divider,
-            thickness = 0.8.dp,
-            modifier = Modifier.padding(start = 84.dp)
-        )
+            HorizontalDivider(
+                color = colors.divider,
+                thickness = 0.8.dp,
+                modifier = Modifier.padding(start = 84.dp)
+            )
+        }
     }
 }

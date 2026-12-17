@@ -512,19 +512,21 @@ fun ArtistDetailScreen(
                                 )
                             }
                             topSongs.take(5).forEachIndexed { index, song ->
-                                ArtistTopSongRow(
-                                    title = song.title,
-                                    albumAndYear = song.albumAndYear,
-                                    imageUrl = song.imageUrl,
-                                    coverColor = colors.surfaceCard,
-                                    isExplicit = song.isExplicit,
-                                    onClick = {
-                                        PlayerManager.playTracks(playableTopSongs, index)
-                                    },
-                                    onLongClick = {
-                                        SongMenuManager.open(playableTopSongs[index])
-                                    }
-                                )
+                                SwipeableSongRow(track = playableTopSongs[index]) {
+                                    ArtistTopSongRow(
+                                        title = song.title,
+                                        albumAndYear = song.albumAndYear,
+                                        imageUrl = song.imageUrl,
+                                        coverColor = colors.surfaceCard,
+                                        isExplicit = song.isExplicit,
+                                        onClick = {
+                                            PlayerManager.playTracks(playableTopSongs, index)
+                                        },
+                                        onLongClick = {
+                                            SongMenuManager.open(playableTopSongs[index])
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -841,19 +843,21 @@ fun ArtistDetailScreen(
                 ) {
                     items(topSongs.size, key = { "all_top_${topSongs[it].id}" }) { index ->
                         val song = topSongs[index]
-                        ArtistTopSongRow(
-                            title = song.title,
-                            albumAndYear = song.albumAndYear,
-                            imageUrl = song.imageUrl,
-                            coverColor = colors.surfaceCard,
-                            isExplicit = song.isExplicit,
-                            onClick = {
-                                PlayerManager.playTracks(playableTopSongs, index)
-                            },
-                            onLongClick = {
-                                SongMenuManager.open(playableTopSongs[index])
-                            }
-                        )
+                        SwipeableSongRow(track = playableTopSongs[index]) {
+                            ArtistTopSongRow(
+                                title = song.title,
+                                albumAndYear = song.albumAndYear,
+                                imageUrl = song.imageUrl,
+                                coverColor = colors.surfaceCard,
+                                isExplicit = song.isExplicit,
+                                onClick = {
+                                    PlayerManager.playTracks(playableTopSongs, index)
+                                },
+                                onLongClick = {
+                                    SongMenuManager.open(playableTopSongs[index])
+                                }
+                            )
+                        }
                     }
                 }
             }

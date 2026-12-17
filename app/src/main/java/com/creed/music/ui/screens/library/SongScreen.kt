@@ -1,5 +1,6 @@
 package com.creed.music
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -16,12 +17,17 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -196,6 +202,105 @@ fun SongScreen(
 }
 
 @Composable
+fun SwipeableSongRow(
+    track: PlayingTrack,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val colors = AppTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val haptic = LocalHapticFeedback.current
+
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    PlayerManager.playNext(listOf(track))
+                    Toast.makeText(context, "Playing Next", Toast.LENGTH_SHORT).show()
+                    false
+                }
+                SwipeToDismissBoxValue.EndToStart -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    PlayerManager.addToQueue(listOf(track))
+                    Toast.makeText(context, "Added to Queue", Toast.LENGTH_SHORT).show()
+                    false
+                }
+                SwipeToDismissBoxValue.Settled -> false
+            }
+        },
+        positionalThreshold = { totalDistance -> totalDistance * 0.25f }
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        modifier = modifier.fillMaxWidth(),
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = true,
+        backgroundContent = {
+            val direction = dismissState.dismissDirection
+            val isPlayNext = direction == SwipeToDismissBoxValue.StartToEnd
+            val isAddToQueue = direction == SwipeToDismissBoxValue.EndToStart
+            val bgColor = when {
+                isPlayNext || isAddToQueue -> colors.surfaceCard
+                else -> Color.Transparent
+            }
+            val alignment = if (isPlayNext) Alignment.CenterStart else Alignment.CenterEnd
+
+            Box(
+                contentAlignment = alignment,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(bgColor)
+                    .padding(horizontal = 22.dp)
+            ) {
+                if (isPlayNext) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
+                            contentDescription = "Play Next",
+                            tint = colors.ink,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Text(
+                            text = "Play Next",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.ink,
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                    }
+                } else if (isAddToQueue) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Add to Queue",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.ink,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = "Add to Queue",
+                            tint = colors.ink,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.background)
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
 fun LibrarySongRow(
     track: PlayingTrack,
     isCurrentTrack: Boolean,
@@ -204,17 +309,18 @@ fun LibrarySongRow(
     val colors = AppTheme.colors
     val haptic = LocalHapticFeedback.current
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    SongMenuManager.open(track)
-                }
-            )
-    ) {
+    SwipeableSongRow(track = track) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        SongMenuManager.open(track)
+                    }
+                )
+        ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
@@ -298,10 +404,11 @@ fun LibrarySongRow(
                 modifier = Modifier.padding(start = 10.dp)
             )
         }
-        HorizontalDivider(
-            color = colors.divider,
-            thickness = 0.8.dp,
-            modifier = Modifier.padding(start = 76.dp)
-        )
+            HorizontalDivider(
+                color = colors.divider,
+                thickness = 0.8.dp,
+                modifier = Modifier.padding(start = 76.dp)
+            )
+        }
     }
 }

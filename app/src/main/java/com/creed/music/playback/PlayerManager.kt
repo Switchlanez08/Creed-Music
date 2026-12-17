@@ -1441,15 +1441,16 @@ object PlayerManager {
 
     fun playNext(tracks: List<PlayingTrack>) {
         if (tracks.isEmpty()) return
+        val distinctTracks = tracks.distinctBy { it.id }
         if (queue.isEmpty() || currentIndex < 0) {
-            playTracks(tracks, 0)
+            playTracks(distinctTracks, 0)
             return
         }
         if (isCrossfading) cancelActiveCrossfade()
-        val insertPos = (currentIndex + 1).coerceAtMost(queue.size)
-        val updatedQueue = queue.toMutableList().apply {
-            addAll(insertPos, tracks)
-        }
+        val incomingIds = distinctTracks.map { it.id }.toSet()
+        val head = queue.take(currentIndex + 1)
+        val filteredUpcoming = queue.drop(currentIndex + 1).filterNot { it.id in incomingIds }
+        val updatedQueue = head + distinctTracks + filteredUpcoming
         queue = updatedQueue
         savePlaybackSession(force = true)
         prewarmUpcomingCover(updatedQueue, currentIndex)
@@ -1458,12 +1459,16 @@ object PlayerManager {
 
     fun addToQueue(tracks: List<PlayingTrack>) {
         if (tracks.isEmpty()) return
+        val distinctTracks = tracks.distinctBy { it.id }
         if (queue.isEmpty() || currentIndex < 0) {
-            playTracks(tracks, 0)
+            playTracks(distinctTracks, 0)
             return
         }
         if (isCrossfading) cancelActiveCrossfade()
-        val updatedQueue = queue + tracks
+        val incomingIds = distinctTracks.map { it.id }.toSet()
+        val head = queue.take(currentIndex + 1)
+        val filteredUpcoming = queue.drop(currentIndex + 1).filterNot { it.id in incomingIds }
+        val updatedQueue = head + filteredUpcoming + distinctTracks
         queue = updatedQueue
         savePlaybackSession(force = true)
         prewarmUpcomingCover(updatedQueue, currentIndex)
