@@ -21,7 +21,9 @@ enum class SmartSortBy(val label: String) {
     RANDOM("Random"),
     TOP_TRACKS("Top Tracks Rank"),
     RECENTLY_ADDED("Recently Added"),
+    OLDEST_ADDED("Oldest Added"),
     MOST_PLAYED("Most Played"),
+    LEAST_PLAYED("Least Played"),
     RECENTLY_PLAYED("Recently Played"),
     FAVORITE_DATE("Favorites First"),
     DURATION("Duration"),
@@ -86,6 +88,21 @@ enum class SmartRuleField(
         listOf(SmartRuleOperator.NEWER_THAN, SmartRuleOperator.OLDER_THAN),
         SmartValueKind.RELATIVE_AGE
     ),
+    DATE_ADDED(
+        "Date Added",
+        listOf(SmartRuleOperator.NEWER_THAN, SmartRuleOperator.OLDER_THAN),
+        SmartValueKind.RELATIVE_AGE
+    ),
+    LAST_PLAYED(
+        "Last Played",
+        listOf(SmartRuleOperator.NEWER_THAN, SmartRuleOperator.OLDER_THAN, SmartRuleOperator.NEVER_PLAYED),
+        SmartValueKind.RELATIVE_AGE
+    ),
+    PLAY_COUNT(
+        "Play Count",
+        listOf(SmartRuleOperator.GREATER_THAN, SmartRuleOperator.LESS_THAN, SmartRuleOperator.IS, SmartRuleOperator.IS_NOT),
+        SmartValueKind.NUMBER
+    ),
     YEAR(
         "Year",
         listOf(SmartRuleOperator.IS, SmartRuleOperator.GREATER_THAN, SmartRuleOperator.LESS_THAN, SmartRuleOperator.IS_NOT),
@@ -122,6 +139,7 @@ enum class SmartRuleOperator(val label: String) {
     LESS_THAN("is before / less than"),
     NEWER_THAN("newer than"),
     OLDER_THAN("older than"),
+    NEVER_PLAYED("never played"),
     HAS_ANY("has any rank")
 }
 
@@ -360,8 +378,10 @@ object SmartPlaylistEvaluator {
         val sortNeedsRemote = sortBy in setOf(
             SmartSortBy.TOP_TRACKS,
             SmartSortBy.MOST_PLAYED,
+            SmartSortBy.LEAST_PLAYED,
             SmartSortBy.RECENTLY_PLAYED,
             SmartSortBy.RECENTLY_ADDED,
+            SmartSortBy.OLDEST_ADDED,
             SmartSortBy.FAVORITE_DATE,
             SmartSortBy.DURATION
         )
@@ -371,6 +391,9 @@ object SmartPlaylistEvaluator {
                 is SmartRuleNode.Group -> needsRemoteMeta(node.children, SmartSortBy.RANDOM)
                 is SmartRuleNode.Rule -> node.field in setOf(
                     SmartRuleField.RELEASE_DATE,
+                    SmartRuleField.DATE_ADDED,
+                    SmartRuleField.LAST_PLAYED,
+                    SmartRuleField.PLAY_COUNT,
                     SmartRuleField.YEAR,
                     SmartRuleField.GENRE,
                     SmartRuleField.FAVORITE,
@@ -426,6 +449,9 @@ object SmartPlaylistEvaluator {
         val track: TrackEntity,
         val albumYear: Int?,
         val premiereDateEpoch: Long,
+        val dateCreatedEpoch: Long,
+        val lastPlayedEpoch: Long,
+        val playCount: Int,
         val albumGenresText: String,
         val tags: List<String>,
         val isDownloaded: Boolean,
@@ -482,6 +508,9 @@ object SmartPlaylistEvaluator {
                     track = track,
                     albumYear = remote?.year,
                     premiereDateEpoch = remote?.premiereDateEpoch ?: 0L,
+                    dateCreatedEpoch = remote?.dateCreatedEpoch ?: 0L,
+                    lastPlayedEpoch = remote?.lastPlayedEpoch ?: 0L,
+                    playCount = remote?.playCount ?: 0,
                     albumGenresText = remote?.genresText.orEmpty(),
                     tags = remote?.tags.orEmpty(),
                     isDownloaded = key in downloadedIds,
@@ -502,7 +531,13 @@ object SmartPlaylistEvaluator {
             SmartSortBy.RECENTLY_ADDED -> matched.sortedByDescending {
                 remoteMetaMap[it.id.lowercase()]?.dateCreatedEpoch ?: 0L
             }
+            SmartSortBy.OLDEST_ADDED -> matched.sortedBy {
+                remoteMetaMap[it.id.lowercase()]?.dateCreatedEpoch ?: Long.MAX_VALUE
+            }
             SmartSortBy.MOST_PLAYED -> matched.sortedByDescending {
+                remoteMetaMap[it.id.lowercase()]?.playCount ?: 0
+            }
+            SmartSortBy.LEAST_PLAYED -> matched.sortedBy {
                 remoteMetaMap[it.id.lowercase()]?.playCount ?: 0
             }
             SmartSortBy.RECENTLY_PLAYED -> matched.sortedByDescending {
@@ -640,6 +675,37 @@ object SmartPlaylistEvaluator {
                     SmartRuleOperator.NEWER_THAN -> trackReleaseEpoch >= cutoffEpoch
                     SmartRuleOperator.OLDER_THAN -> trackReleaseEpoch < cutoffEpoch
                     else -> trackReleaseEpoch >= cutoffEpoch
+                }
+            }
+            SmartRuleField.DATE_ADDED -> {
+                val cutoffEpoch = parseRelativeCutoffEpoch(rule.value) ?: return true
+                if (ctx.dateCreatedEpoch <= 0L) return false
+                when (rule.operator) {
+                    SmartRuleOperator.NEWER_THAN -> ctx.dateCreatedEpoch >= cutoffEpoch
+                    SmartRuleOperator.OLDER_THAN -> ctx.dateCreatedEpoch < cutoffEpoch
+                    else -> ctx.dateCreatedEpoch >= cutoffEpoch
+                }
+            }
+            SmartRuleField.LAST_PLAYED -> {
+                if (rule.operator == SmartRuleOperator.NEVER_PLAYED) {
+                    return ctx.lastPlayedEpoch <= 0L && ctx.playCount <= 0
+                }
+                val cutoffEpoch = parseRelativeCutoffEpoch(rule.value) ?: return true
+                if (ctx.lastPlayedEpoch <= 0L) return false
+                when (rule.operator) {
+                    SmartRuleOperator.NEWER_THAN -> ctx.lastPlayedEpoch >= cutoffEpoch
+                    SmartRuleOperator.OLDER_THAN -> ctx.lastPlayedEpoch < cutoffEpoch
+                    else -> ctx.lastPlayedEpoch >= cutoffEpoch
+                }
+            }
+            SmartRuleField.PLAY_COUNT -> {
+                val targetCount = rule.value.trim().toIntOrNull() ?: return true
+                when (rule.operator) {
+                    SmartRuleOperator.IS -> ctx.playCount == targetCount
+                    SmartRuleOperator.IS_NOT -> ctx.playCount != targetCount
+                    SmartRuleOperator.GREATER_THAN -> ctx.playCount > targetCount
+                    SmartRuleOperator.LESS_THAN -> ctx.playCount < targetCount
+                    else -> ctx.playCount >= targetCount
                 }
             }
             SmartRuleField.YEAR -> {

@@ -632,7 +632,13 @@ object JellyfinManager {
                         val resolvedPremiere = if (itemPremiere > 0L) itemPremiere else (albFallback?.premiereEpoch ?: 0L)
                         val trackGenres = resolveItemGenres(item).joinToString(", ")
                         val resolvedGenres = trackGenres.ifBlank { albFallback?.genresText.orEmpty() }
-                        val mergedTags = (item.tags.orEmpty() + albFallback?.tags.orEmpty()).distinct()
+                        val inheritedAlbumTags = albFallback?.tags.orEmpty().filterNot { tag ->
+                            val t = tag.trim()
+                            t.equals("Popular", ignoreCase = true) ||
+                                    t.startsWith("TopTracks:", ignoreCase = true) ||
+                                    t.startsWith("TopTracks=", ignoreCase = true)
+                        }
+                        val mergedTags = (item.tags.orEmpty() + inheritedAlbumTags).distinct()
                         val isFav = item.userData?.isFavorite == true
                         val playCount = item.userData?.playCount ?: 0
                         val lastPlayedEpoch = item.userData?.lastPlayedDate

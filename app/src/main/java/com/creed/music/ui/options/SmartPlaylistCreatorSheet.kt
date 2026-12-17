@@ -86,8 +86,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
 import com.creed.music.ui.theme.AppTheme
 import kotlinx.coroutines.CancellationException
@@ -138,6 +142,7 @@ fun SmartPlaylistCreatorSheet(
     var customImageUrl by remember { mutableStateOf("") }
     var showCoverMenu by remember { mutableStateOf(false) }
     var showUrlDialog by remember { mutableStateOf(false) }
+    var showCustomLimitDialog by remember { mutableStateOf(false) }
 
     var tagTpfy by remember { mutableStateOf(initialTags.any { it.equals("TPFY", ignoreCase = true) }) }
     var tagMood by remember { mutableStateOf(initialTags.any { it.equals("MOOD", ignoreCase = true) }) }
@@ -268,6 +273,44 @@ fun SmartPlaylistCreatorSheet(
         }
     }
 
+    if (showCustomLimitDialog) {
+        var tempLimit by remember { mutableStateOf((limitCount ?: 50).toString()) }
+        AlertDialog(
+            onDismissRequest = { showCustomLimitDialog = false },
+            containerColor = colors.surfaceGrouped,
+            title = { Text("Custom Song Limit", color = colors.ink, fontWeight = FontWeight.Bold) },
+            text = {
+                CompactAppleInput(
+                    value = tempLimit,
+                    onValueChange = { tempLimit = it.filter { ch -> ch.isDigit() } },
+                    placeholder = "e.g. 75",
+                    containerColor = colors.pillFill,
+                    keyboardType = KeyboardType.Number
+                )
+            },
+            confirmButton = {
+                val canSet = (tempLimit.toIntOrNull() ?: 0) > 0
+                TextButton(
+                    enabled = canSet,
+                    onClick = {
+                        val parsed = tempLimit.toIntOrNull()
+                        if (parsed != null && parsed > 0) {
+                            limitCount = parsed
+                        }
+                        showCustomLimitDialog = false
+                    }
+                ) {
+                    Text("Set Limit", color = if (canSet) colors.accent else colors.faintInk, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomLimitDialog = false }) {
+                    Text("Cancel", color = colors.softInk)
+                }
+            }
+        )
+    }
+
     if (showUrlDialog) {
         var tempUrl by remember { mutableStateOf(customImageUrl) }
         AlertDialog(
@@ -279,7 +322,7 @@ fun SmartPlaylistCreatorSheet(
                     value = tempUrl,
                     onValueChange = { tempUrl = it },
                     placeholder = "https://example.com",
-                    containerColor = colors.surfaceCard
+                    containerColor = colors.pillFill
                 )
             },
             confirmButton = {
@@ -342,8 +385,28 @@ fun SmartPlaylistCreatorSheet(
 
     Dialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
+        val dialogView = LocalView.current
+        val isDark = colors.isOledDark
+        SideEffect {
+            val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
+            if (dialogWindow != null) {
+                WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
+                dialogWindow.clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
+                dialogWindow.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                @Suppress("DEPRECATION")
+                dialogWindow.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                dialogWindow.navigationBarColor = android.graphics.Color.TRANSPARENT
+                val insetsController = WindowCompat.getInsetsController(dialogWindow, dialogView)
+                insetsController.isAppearanceLightStatusBars = !isDark
+                insetsController.isAppearanceLightNavigationBars = !isDark
+            }
+        }
         Surface(
             color = DsBlack,
             modifier = Modifier.fillMaxSize()
@@ -481,7 +544,7 @@ fun SmartPlaylistCreatorSheet(
                                 DropdownMenu(
                                     expanded = showCoverMenu,
                                     onDismissRequest = { showCoverMenu = false },
-                                    containerColor = DsField,
+                                    containerColor = AppTheme.colors.surfaceGrouped,
                                     shape = RoundedCornerShape(14.dp)
                                 ) {
                                     DropdownMenuItem(
@@ -895,11 +958,28 @@ fun SmartPlaylistCreatorSheet(
                                                 .height(52.dp)
                                         ) {
                                             Text("Limit to", fontSize = 17.sp, color = DsWhite)
-                                            val limits = listOf(25 to "25 songs", 50 to "50 songs", 100 to "100 songs", null to "All matching")
+                                            val presetLimits = listOf(
+                                                25 to "25 songs",
+                                                50 to "50 songs",
+                                                100 to "100 songs",
+                                                null to "All matching"
+                                            )
+                                            val allOptions = presetLimits.map { it.second } + "Custom…"
+                                            val currentLimitLabel = when (val c = limitCount) {
+                                                null -> "All matching"
+                                                1 -> "1 song"
+                                                else -> "$c songs"
+                                            }
                                             InlineSelectorPill(
-                                                currentLabel = limits.firstOrNull { it.first == limitCount }?.second ?: "50 songs",
-                                                options = limits.map { it.second },
-                                                onSelectIndex = { limitCount = limits[it].first },
+                                                currentLabel = currentLimitLabel,
+                                                options = allOptions,
+                                                onSelectIndex = { idx ->
+                                                    if (idx < presetLimits.size) {
+                                                        limitCount = presetLimits[idx].first
+                                                    } else {
+                                                        showCustomLimitDialog = true
+                                                    }
+                                                },
                                                 variant = SelectorVariant.VALUE
                                             )
                                         }
@@ -911,7 +991,7 @@ fun SmartPlaylistCreatorSheet(
                                                 .fillMaxWidth()
                                                 .height(52.dp)
                                         ) {
-                                            Text("Selected by", fontSize = 17.sp, color = DsWhite)
+                                            Text("Sort by", fontSize = 17.sp, color = DsWhite)
                                             val sorts = SmartSortBy.entries
                                             InlineSelectorPill(
                                                 currentLabel = sortBy.label,
@@ -931,15 +1011,23 @@ fun SmartPlaylistCreatorSheet(
     }
 }
 
-// ---- Design tokens (black & white, Apple Music style) ----
-private val DsBlack = Color(0xFF000000)
-private val DsWhite = Color(0xFFFFFFFF)
-private val DsCard = Color(0xFF1C1C1E)
-private val DsField = Color(0xFF2C2C2E)
-private val DsDivider = Color(0xFF38383A)
-private val DsStroke = Color(0xFF3A3A3C)
-private val DsGray = Color(0xFF8E8E93)
-private val DsGray2 = Color(0xFFAEAEB2)
+// ---- Theme-adaptive design tokens (OledBwColors & LightBwColors) ----
+private val DsBlack: Color
+    @Composable get() = AppTheme.colors.background
+private val DsWhite: Color
+    @Composable get() = AppTheme.colors.ink
+private val DsCard: Color
+    @Composable get() = AppTheme.colors.surfaceCard
+private val DsField: Color
+    @Composable get() = AppTheme.colors.pillFill
+private val DsDivider: Color
+    @Composable get() = AppTheme.colors.divider
+private val DsStroke: Color
+    @Composable get() = AppTheme.colors.border
+private val DsGray: Color
+    @Composable get() = AppTheme.colors.faintInk
+private val DsGray2: Color
+    @Composable get() = AppTheme.colors.softInk
 
 private enum class SelectorVariant { PILL, COMPACT, VALUE }
 
@@ -1094,7 +1182,7 @@ private fun AppleRuleRow(
                     val defaultVal = when (newField.valueKind) {
                         SmartValueKind.BOOLEAN -> "true"
                         SmartValueKind.QUALITY -> "Lossless"
-                        SmartValueKind.RELATIVE_AGE -> "2:years"
+                        SmartValueKind.RELATIVE_AGE -> if (newField == SmartRuleField.RELEASE_DATE) "2:years" else "30:days"
                         else -> ""
                     }
                     onUpdate(
@@ -1137,7 +1225,9 @@ private fun AppleRuleRow(
                 )
             }
             SmartValueKind.RELATIVE_AGE -> {
-                val parts = rule.value.ifBlank { "2:years" }.split(":")
+                if (rule.operator == SmartRuleOperator.NEVER_PLAYED) return@Column
+                val fallbackAge = if (rule.field == SmartRuleField.RELEASE_DATE) "2:years" else "30:days"
+                val parts = rule.value.ifBlank { fallbackAge }.split(":")
                 val amountStr = parts.getOrNull(0)?.filter { it.isDigit() }.orEmpty().ifEmpty { "2" }
                 val units = listOf("days", "weeks", "months", "years")
                 val currentUnit = parts.getOrNull(1)?.lowercase()?.takeIf { it in units } ?: "years"
@@ -1178,7 +1268,11 @@ private fun AppleRuleRow(
                     CompactAppleInput(
                         value = rule.value,
                         onValueChange = { next -> latestOnUpdate(latestRule.copy(value = next.filter { it.isDigit() })) },
-                        placeholder = if (rule.field == SmartRuleField.TOP_TRACKS) "e.g. 5" else "e.g. 2020",
+                        placeholder = when (rule.field) {
+                            SmartRuleField.TOP_TRACKS -> "e.g. 5"
+                            SmartRuleField.PLAY_COUNT -> "e.g. 10"
+                            else -> "e.g. 2020"
+                        },
                         containerColor = DsField,
                         keyboardType = KeyboardType.Number
                     )
@@ -1398,9 +1492,13 @@ private fun InlineSelectorPill(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            containerColor = DsField,
+            containerColor = AppTheme.colors.background,
+            tonalElevation = 0.dp,
+            shadowElevation = 8.dp,
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.width(230.dp)
+            modifier = Modifier
+                .width(230.dp)
+                .border(1.dp, AppTheme.colors.border, RoundedCornerShape(14.dp))
         ) {
             options.forEachIndexed { idx, option ->
                 DropdownMenuItem(
