@@ -702,7 +702,8 @@ object JellyfinManager {
         tags: List<String>,
         coverUri: android.net.Uri?,
         coverUrl: String?,
-        smartConfig: SmartPlaylistConfig?
+        smartConfig: SmartPlaylistConfig?,
+        autoDownload: Boolean = false
     ): JellyfinPlaylist? = withContext(Dispatchers.IO) {
         val currentApi = api ?: return@withContext null
         val currentUserId = userId ?: return@withContext null
@@ -821,7 +822,7 @@ object JellyfinManager {
                 ?: localCoverUrl(playlistId)
                 ?: "$baseUrl/Items/$playlistId/Images/Primary?api_key=$token&tag=${System.currentTimeMillis()}"
 
-            saveLocalPlaylistConfig(playlistId, description, tags, smartConfig)
+            saveLocalPlaylistConfig(playlistId, description, tags, smartConfig, autoDownload)
 
             val immediateTracks = if (smartConfig != null) {
                 matchedTracks.mapNotNull { entity ->
@@ -845,6 +846,11 @@ object JellyfinManager {
                 getPlaylistDetails(existingId, forceNetwork = false)?.tracks.orEmpty()
             } else {
                 emptyList()
+            }
+
+            if (autoDownload && immediateTracks.isNotEmpty()) {
+                DownloadManager.init(context.applicationContext)
+                DownloadManager.enqueueTracks(immediateTracks)
             }
 
             val immediateDetail = JellyfinPlaylistDetail(
@@ -1045,15 +1051,29 @@ object JellyfinManager {
         }.getOrNull()
     }
 
+    fun isPlaylistAutoDownloadEnabled(playlistId: UUID): Boolean =
+        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.getBoolean("auto_download_pl_$playlistId", false) ?: false
+
+    fun setPlaylistAutoDownloadEnabled(playlistId: UUID, enabled: Boolean) {
+        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
+            putBoolean("auto_download_pl_$playlistId", enabled)
+        }
+    }
+
     private fun saveLocalPlaylistConfig(
         playlistId: UUID,
         description: String,
         tags: List<String>,
-        smartConfig: SmartPlaylistConfig?
+        smartConfig: SmartPlaylistConfig?,
+        autoDownload: Boolean? = null
     ) {
         appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
             putString("smart_pl_desc_$playlistId", description)
             putStringSet("smart_pl_tags_$playlistId", tags.toSet())
+            if (autoDownload != null) {
+                putBoolean("auto_download_pl_$playlistId", autoDownload)
+            }
             if (smartConfig != null) {
                 putString("smart_pl_raw_overview_$playlistId", SmartPlaylistSerializer.attachMetadata(description, smartConfig))
             } else {
@@ -1186,6 +1206,28 @@ object JellyfinManager {
                 }
                 val synced = syncPlaylistItemsOnServer(playlistId, matched.map { it.id })
                 if (!synced) return@withLock false
+
+                if (isPlaylistAutoDownloadEnabled(playlistId)) {
+                    appContext?.let { DownloadManager.init(it) }
+                    val playableMatched = matched.mapNotNull { entity ->
+                        runCatching {
+                            PlayingTrack(
+                                id = UUID.fromString(entity.id),
+                                title = entity.title,
+                                artist = entity.artist,
+                                albumTitle = entity.albumTitle,
+                                albumId = entity.albumId.takeIf { it.isNotBlank() }?.let { UUID.fromString(it) },
+                                discNumber = entity.discNumber,
+                                trackNumber = entity.trackNumber,
+                                imageUrl = entity.imageUrl,
+                                isLossless = entity.isLossless,
+                                losslessLabel = entity.losslessLabel,
+                                isExplicit = entity.isExplicit
+                            )
+                        }.getOrNull()
+                    }
+                    DownloadManager.enqueueTracks(playableMatched)
+                }
 
                 prefs?.edit { putInt("smart_pl_sync_ver_$playlistId", currentSyncVer) }
                 LocalSnapshotCache.invalidate("playlist_detail_v3_$playlistId")

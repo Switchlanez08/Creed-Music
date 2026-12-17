@@ -152,6 +152,9 @@ fun SmartPlaylistCreatorSheet(
     var tagGenreEnabled by remember { mutableStateOf(existingGenreTags.isNotEmpty()) }
     var selectedGenres by remember { mutableStateOf(existingGenreTags) }
 
+    var autoDownloadEnabled by remember(existingPlaylistId) {
+        mutableStateOf(existingPlaylistId?.let { JellyfinManager.isPlaylistAutoDownloadEnabled(it) } ?: false)
+    }
     var isSmartEnabled by remember { mutableStateOf(existingPlaylistId == null || initialSmartConfig != null) }
     var rootMatchMode by remember { mutableStateOf(initialSmartConfig?.matchMode ?: SmartMatchMode.ALL) }
     var ruleNodes by remember {
@@ -367,7 +370,8 @@ fun SmartPlaylistCreatorSheet(
                 tags = tags,
                 coverUri = selectedImageUri,
                 coverUrl = customImageUrl.takeIf { it.isNotBlank() },
-                smartConfig = currentConfig
+                smartConfig = currentConfig,
+                autoDownload = autoDownloadEnabled
             )
             isSaving = false
             if (created != null) {
@@ -772,6 +776,44 @@ fun SmartPlaylistCreatorSheet(
                                 lineHeight = 18.sp,
                                 color = DsGray,
                                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                            )
+                        }
+                    }
+                    // 2b. Auto-Download toggle
+                    item(key = "card_auto_download") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(DsCard)
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Auto-Download",
+                                    fontSize = 17.sp,
+                                    color = DsWhite
+                                )
+                                Text(
+                                    text = "Automatically download songs in this playlist for offline playback",
+                                    fontSize = 13.sp,
+                                    color = DsGray,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                            }
+                            Switch(
+                                checked = autoDownloadEnabled,
+                                onCheckedChange = { autoDownloadEnabled = it },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = DsBlack,
+                                    checkedTrackColor = DsWhite,
+                                    checkedBorderColor = Color.Transparent,
+                                    uncheckedThumbColor = DsGray2,
+                                    uncheckedTrackColor = DsField,
+                                    uncheckedBorderColor = Color.Transparent
+                                )
                             )
                         }
                     }
