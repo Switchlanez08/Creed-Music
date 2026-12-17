@@ -39,8 +39,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,7 +56,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,12 +91,40 @@ fun PlaylistDetailScreen(
     var showEditDialog by remember { mutableStateOf(false) }
     var editMetadata by remember { mutableStateOf<Triple<String, List<String>, SmartPlaylistConfig?>?>(null) }
     var reloadNonce by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var isFavorite by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
+
+    val toggleFavorite: () -> Unit = {
+        val targetId = detail?.id ?: playlist.id
+        val newState = !isFavorite
+        isFavorite = newState
+        detail = detail?.copy(isFavorite = newState)
+        coroutineScope.launch {
+            val success = JellyfinManager.setFavorite(targetId, newState)
+            if (success) {
+                val refreshed = JellyfinManager.getPlaylistDetails(targetId, forceNetwork = true)
+                if (refreshed != null) {
+                    detail = refreshed
+                    isFavorite = refreshed.isFavorite
+                }
+            } else {
+                isFavorite = !newState
+                detail = detail?.copy(isFavorite = !newState)
+                Toast.makeText(
+                    context,
+                    "Could not update favourite on server",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
 
     LaunchedEffect(playlist.id, LibrarySyncManager.syncVersion, reloadNonce) {
         val cached = JellyfinManager.getPlaylistDetails(playlist.id, forceNetwork = false)
         if (cached != null) {
             detail = cached
+            isFavorite = cached.isFavorite
             isLoading = false
         } else {
             isLoading = true
@@ -114,6 +143,7 @@ fun PlaylistDetailScreen(
             val fresh = JellyfinManager.getPlaylistDetails(playlist.id, forceNetwork = true)
             if (fresh != null) {
                 detail = fresh
+                isFavorite = fresh.isFavorite
             } else if (cached == null) {
                 onBackClick()
                 return@LaunchedEffect
@@ -184,7 +214,6 @@ fun PlaylistDetailScreen(
         imageUrl = displayImageUrl,
         songCount = if (tracks.isNotEmpty()) tracks.size else playlist.songCount
     )
-    val allDownloaded = tracks.isNotEmpty() && tracks.all { DownloadManager.isDownloaded(it.id) }
 
     if (showFullNotesSheet && displayDescription.isNotEmpty()) {
         ModalBottomSheet(
@@ -385,33 +414,16 @@ fun PlaylistDetailScreen(
                             )
                         }
                         IconButton(
-                            onClick = {
-                                if (tracks.isNotEmpty()) {
-                                    if (allDownloaded) {
-                                        DownloadManager.deleteDownloads(tracks.map { it.id })
-                                        Toast.makeText(
-                                            context,
-                                            "Removed Download",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    } else {
-                                        DownloadManager.enqueueTracks(tracks)
-                                        Toast.makeText(
-                                            context,
-                                            "Downloading ${tracks.size} songs",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                }
-                            },
+                            onClick = toggleFavorite,
                             modifier = Modifier
                                 .size(48.dp)
+                                .clip(CircleShape)
                         ) {
                             PackableIcon(
-                                iconKey = if (allDownloaded) "action_delete" else "action_download",
-                                contentDescription = if (allDownloaded) "Remove Download" else "Download",
+                                iconKey = if (isFavorite) "rating_star_filled" else "rating_star",
+                                contentDescription = if (isFavorite) "Unfavorite Playlist" else "Favorite Playlist",
                                 tint = colors.ink,
-                                fallbackVector = if (allDownloaded) Icons.Outlined.Delete else Icons.Outlined.ArrowDownward,
+                                fallbackVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
                                 modifier = Modifier.size(22.dp)
                             )
                         }

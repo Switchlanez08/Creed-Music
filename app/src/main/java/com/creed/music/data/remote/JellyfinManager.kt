@@ -127,6 +127,7 @@ data class JellyfinPlaylistDetail(
     val summaryText: String,
     val lastUpdatedText: String = "Just Updated",
     val overview: String = "",
+    val isFavorite: Boolean = false,
     val tracks: List<PlayingTrack>
 )
 
@@ -853,6 +854,7 @@ object JellyfinManager {
                 DownloadManager.enqueueTracks(immediateTracks)
             }
 
+            val existingFav = existingId?.let { getPlaylistDetails(it, forceNetwork = false)?.isFavorite } ?: false
             val immediateDetail = JellyfinPlaylistDetail(
                 id = playlistId,
                 title = name,
@@ -860,6 +862,7 @@ object JellyfinManager {
                 summaryText = "${immediateTracks.size} ${if (immediateTracks.size == 1) "song" else "songs"}",
                 lastUpdatedText = "Just Updated",
                 overview = SmartPlaylistSerializer.stripMetadata(description),
+                isFavorite = existingFav,
                 tracks = immediateTracks
             )
             LocalSnapshotCache.write("playlist_detail_v3_$playlistId", immediateDetail)
@@ -992,15 +995,16 @@ object JellyfinManager {
                     imgConn.disconnect()
                 }
 
-                val immediateDetail = JellyfinPlaylistDetail(
-                    id = playlistId,
-                    title = name,
-                    imageUrl = immediateImageUrl,
-                    summaryText = "${immediateTracks.size} ${if (immediateTracks.size == 1) "song" else "songs"}",
-                    lastUpdatedText = "Just Updated",
-                    overview = SmartPlaylistSerializer.stripMetadata(description),
-                    tracks = immediateTracks
-                )
+                    val immediateDetail = JellyfinPlaylistDetail(
+                        id = playlistId,
+                        title = name,
+                        imageUrl = immediateImageUrl,
+                        summaryText = "${immediateTracks.size} ${if (immediateTracks.size == 1) "song" else "songs"}",
+                        lastUpdatedText = "Just Updated",
+                        overview = SmartPlaylistSerializer.stripMetadata(description),
+                        isFavorite = existingFav,
+                        tracks = immediateTracks
+                    )
                 LocalSnapshotCache.write("playlist_detail_v3_$playlistId", immediateDetail)
 
                 appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -2375,7 +2379,8 @@ object JellyfinManager {
                             pathTemplate = "/Items/$playlistId",
                             queryParameters = mapOf(
                                 "userId" to currentUserId.toString(),
-                                "Fields" to "Overview,DateLastMediaAdded,DateCreated"
+                                "EnableUserData" to "true",
+                                "Fields" to "Overview,DateLastMediaAdded,DateCreated,UserData"
                             )
                         ).content
                     }
@@ -2476,6 +2481,9 @@ object JellyfinManager {
                     "Just Updated"
                 }
 
+                val isFav = playlistDto.userData?.isFavorite == true
+                setLocalFavorite(playlistDto.id, isFav)
+
                 JellyfinPlaylistDetail(
                     id = playlistDto.id,
                     title = playlistDto.name ?: "Playlist",
@@ -2483,6 +2491,7 @@ object JellyfinManager {
                     summaryText = summary,
                     lastUpdatedText = lastUpdatedText,
                     overview = SmartPlaylistSerializer.stripMetadata(playlistDto.overview),
+                    isFavorite = isFav,
                     tracks = playableTracks
                 )
 
