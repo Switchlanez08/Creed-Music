@@ -131,7 +131,12 @@ object PlayerManager {
             else livePos
 
         if (prevId != null && prevId != track.id) {
+            val prevDur = durationMs.takeIf { it > 0L } ?: 0L
+            val countedAsPlay = completedPrevious || (prevDur > 0L && prevPos >= (prevDur * 0.90).toLong())
             scope.launch {
+                if (countedAsPlay) {
+                    SmartPlaylistEvaluator.recordTrackPlayed(prevId)
+                }
                 JellyfinManager.reportPlaybackStopped(prevId, prevSession, prevPos)
             }
         }
@@ -152,8 +157,13 @@ object PlayerManager {
     private fun notifyTrackStopped(finalPositionMs: Long = currentPositionMs) {
         val prevId = reportedTrackId ?: return
         val prevSession = activePlaySessionId
+        val prevDur = durationMs.takeIf { it > 0L } ?: 0L
+        val countedAsPlay = prevDur > 0L && finalPositionMs >= (prevDur * 0.90).toLong()
         reportedTrackId = null
         scope.launch {
+            if (countedAsPlay) {
+                SmartPlaylistEvaluator.recordTrackPlayed(prevId)
+            }
             JellyfinManager.reportPlaybackStopped(prevId, prevSession, finalPositionMs)
         }
     }

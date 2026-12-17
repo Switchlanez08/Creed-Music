@@ -321,6 +321,26 @@ object SmartPlaylistEvaluator {
         getTrackMetaMap()
     }
 
+    suspend fun recordTrackPlayed(trackId: UUID, playedAtEpochMs: Long = System.currentTimeMillis()) {
+        fetchLock.withLock {
+            val currentSnap = snapshot
+                ?: LocalSnapshotCache.read<MetaSnapshot>(META_KEY, MetaSnapshot::class.java)
+                ?: return@withLock
+            val key = trackId.toString().lowercase()
+            val existing = currentSnap.tracks[key] ?: return@withLock
+            val updatedMeta = existing.copy(
+                playCount = existing.playCount + 1,
+                lastPlayedEpoch = maxOf(existing.lastPlayedEpoch, playedAtEpochMs)
+            )
+            val updatedTracks = currentSnap.tracks.toMutableMap().apply {
+                put(key, updatedMeta)
+            }
+            val updatedSnap = currentSnap.copy(tracks = updatedTracks)
+            snapshot = updatedSnap
+            LocalSnapshotCache.write(META_KEY, updatedSnap)
+        }
+    }
+
     private fun triggerBackgroundMetaRefresh(version: Int) {
         if (pendingFetch?.isActive == true) return
         pendingFetch = fetchScope.async {
