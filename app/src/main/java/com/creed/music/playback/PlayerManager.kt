@@ -1397,6 +1397,28 @@ object PlayerManager {
         }
     }
 
+    fun removeQueueItem(index: Int) {
+        if (index !in queue.indices || index == currentIndex) return
+        if (isCrossfading && crossfadeTargetIndex == index) cancelActiveCrossfade()
+        val mutable = queue.toMutableList().apply { removeAt(index) }
+        queue = mutable
+        if (index < currentIndex) {
+            currentIndex = (currentIndex - 1).coerceAtLeast(0)
+        }
+        savePlaybackSession(force = true)
+        prewarmUpcomingCover(mutable, currentIndex)
+        syncFullQueueToExoPlayer(keepCurrentPlayback = true)
+    }
+
+    fun clearUpcomingQueue() {
+        if (queue.isEmpty() || currentIndex !in queue.indices) return
+        if (isCrossfading) cancelActiveCrossfade()
+        val kept = queue.take(currentIndex + 1)
+        queue = kept
+        savePlaybackSession(force = true)
+        syncFullQueueToExoPlayer(keepCurrentPlayback = true)
+    }
+
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
         if (fromIndex == toIndex) return
         if (fromIndex !in queue.indices || toIndex !in queue.indices) return

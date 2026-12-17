@@ -59,6 +59,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.GraphicEq
@@ -74,11 +75,15 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.SurroundSound
 import androidx.compose.material.icons.outlined.FormatQuote
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1218,11 +1223,80 @@ private fun QueueContent(
     LaunchedEffect(atTop) { if (atTop) onAtTop() }
 
     val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val queueScope = rememberCoroutineScope()
     val rowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
     var draggingId by remember { mutableStateOf<String?>(null) }
+    var settlingId by remember { mutableStateOf<String?>(null) }
     var dragTotalY by remember { mutableFloatStateOf(0f) }
+    val settleAnim = remember { Animatable(0f) }
     var lastHapticSlot by remember { mutableIntStateOf(0) }
     var optimisticEntries by remember(continueItems) { mutableStateOf(continueItems) }
+    var showSaveQueueDialog by remember { mutableStateOf(false) }
+    var savingQueue by remember { mutableStateOf(false) }
+
+    if (showSaveQueueDialog) {
+        var playlistName by remember { mutableStateOf("Queue · $album") }
+        AlertDialog(
+            onDismissRequest = { if (!savingQueue) showSaveQueueDialog = false },
+            containerColor = AppTheme.colors.surfaceGrouped,
+            title = {
+                Text("Save Queue as Playlist", fontWeight = FontWeight.Bold, color = Ink)
+            },
+            text = {
+                OutlinedTextField(
+                    value = playlistName,
+                    onValueChange = { playlistName = it },
+                    singleLine = true,
+                    label = { Text("Playlist Name") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Ink,
+                        unfocusedTextColor = Ink,
+                        cursorColor = Ink,
+                        focusedBorderColor = Ink,
+                        unfocusedBorderColor = SoftInk.copy(alpha = 0.5f),
+                        focusedLabelColor = Ink,
+                        unfocusedLabelColor = SoftInk
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = playlistName.trim().isNotEmpty() && !savingQueue,
+                    onClick = {
+                        val tracksToSave = PlayerManager.queue
+                            .drop(PlayerManager.currentIndex.coerceAtLeast(0))
+                            .map { it.id }
+                        if (tracksToSave.isEmpty()) {
+                            showSaveQueueDialog = false
+                            return@TextButton
+                        }
+                        savingQueue = true
+                        queueScope.launch {
+                            val ok = JellyfinManager.createPlaylistWithItems(
+                                name = playlistName.trim(),
+                                itemIds = tracksToSave
+                            )
+                            savingQueue = false
+                            showSaveQueueDialog = false
+                            android.widget.Toast.makeText(
+                                context,
+                                if (ok) "Saved playlist \"${playlistName.trim()}\"" else "Could not save playlist",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                ) {
+                    Text(if (savingQueue) "Saving..." else "Save", fontWeight = FontWeight.Bold, color = Ink)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !savingQueue, onClick = { showSaveQueueDialog = false }) {
+                    Text("Cancel", color = SoftInk)
+                }
+            }
+        )
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -1294,7 +1368,17 @@ private fun QueueContent(
                 }
 
                 stickyHeader(key = "cont_header", contentType = "header") {
-                    SectionHeader(QueueSection.Continue, album, onClear = {})
+                    SectionHeader(
+                        section = QueueSection.Continue,
+                        album = album,
+                        hasUpcoming = optimisticEntries.isNotEmpty(),
+                        onSavePlaylist = { showSaveQueueDialog = true },
+                        onClear = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            optimisticEntries = emptyList()
+                            PlayerManager.clearUpcomingQueue()
+                        }
+                    )
                 }
                 itemsIndexed(
                     items = optimisticEntries,
@@ -1302,15 +1386,30 @@ private fun QueueContent(
                     contentType = { _, _ -> "song_row" }
                 ) { idx, entry ->
                     val isBeingDragged = draggingId == entry.item.id
+                    val isSettling = settlingId == entry.item.id
+                    val suppressPlacementAnim = isBeingDragged || isSettling
 
                     QueueSongRow(
                         title = entry.item.title,
                         artist = entry.item.artist,
                         imageUrl = entry.item.imageUrl,
                         coverColor = placeholder,
-                        modifier = if (isBeingDragged) Modifier else Modifier.animateItem(),
-                        isDraggingOverride = isBeingDragged,
-                        translationYOverride = if (isBeingDragged) dragTotalY else 0f,
+                        modifier = if (suppressPlacementAnim) Modifier else Modifier.animateItem(),
+                        isDraggingOverride = isBeingDragged || isSettling,
+                        translationYOverride = when {
+                            isBeingDragged -> dragTotalY
+                            isSettling -> settleAnim.value
+                            else -> 0f
+                        },
+                        canSwipeRemove = draggingId == null,
+                        onSwipeRemove = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            optimisticEntries = optimisticEntries.filterNot { it.item.id == entry.item.id }
+                            val liveIdx = PlayerManager.queue.indexOfFirst { it.id.toString() == entry.item.id }
+                            if (liveIdx >= 0) {
+                                PlayerManager.removeQueueItem(liveIdx)
+                            }
+                        },
                         onClick = {
                             val liveIdx = PlayerManager.queue.indexOfFirst { it.id.toString() == entry.item.id }
                             onContinueClick(if (liveIdx >= 0) liveIdx else entry.originalIndex)
@@ -1318,6 +1417,7 @@ private fun QueueContent(
                         isExplicit = entry.item.isExplicit,
                         canReorder = !shuffleOn,
                         onExternalDragStart = {
+                            settlingId = null
                             draggingId = entry.item.id
                             dragTotalY = 0f
                             lastHapticSlot = idx
@@ -1352,15 +1452,27 @@ private fun QueueContent(
                         onExternalDragEnd = {
                             val finalIdx = optimisticEntries.indexOfFirst { it.item.id == entry.item.id }
                             if (finalIdx >= 0 && finalIdx != lastHapticSlot) {
-                                val fromQueueIdx = optimisticEntries[finalIdx].originalIndex
+                                val fromQueueIdx = PlayerManager.queue.indexOfFirst { it.id.toString() == entry.item.id }
                                 val targetQueueIdx = (PlayerManager.currentIndex + 1 + finalIdx)
                                     .coerceIn(0, PlayerManager.queue.lastIndex)
-                                if (fromQueueIdx != targetQueueIdx) {
+                                if (fromQueueIdx >= 0 && fromQueueIdx != targetQueueIdx) {
                                     PlayerManager.moveQueueItem(fromQueueIdx, targetQueueIdx)
                                 }
                             }
+                            val residualOffset = dragTotalY
+                            settlingId = entry.item.id
                             draggingId = null
                             dragTotalY = 0f
+                            queueScope.launch {
+                                settleAnim.snapTo(residualOffset)
+                                settleAnim.animateTo(
+                                    0f,
+                                    spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)
+                                )
+                                if (settlingId == entry.item.id) {
+                                    settlingId = null
+                                }
+                            }
                         }
                     )
                 }
@@ -1390,7 +1502,13 @@ private fun QueueContent(
 }
 
 @Composable
-private fun SectionHeader(section: QueueSection, album: String, onClear: () -> Unit) {
+private fun SectionHeader(
+    section: QueueSection,
+    album: String,
+    hasUpcoming: Boolean = false,
+    onSavePlaylist: () -> Unit = {},
+    onClear: () -> Unit
+) {
     when (section) {
         QueueSection.History -> Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1412,15 +1530,46 @@ private fun SectionHeader(section: QueueSection, album: String, onClear: () -> U
             )
         }
 
-        QueueSection.Continue -> Column(
-            verticalArrangement = Arrangement.Center,
+        QueueSection.Continue -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(SectionHeaderHeight)
                 .padding(start = HPad, end = HPad, top = 3.dp)
         ) {
-            Text("Continue Playing", fontSize = 18.sp, fontWeight = FontWeight(750), color = Ink)
-            Text("From $album", fontSize = 14.sp, color = FaintInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("Continue Playing", fontSize = 18.sp, fontWeight = FontWeight(750), color = Ink)
+                Text("From $album", fontSize = 14.sp, color = FaintInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (PlayerManager.queue.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "Save",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SoftInk,
+                        modifier = Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSavePlaylist() }
+                    )
+                    if (hasUpcoming) {
+                        Text(
+                            text = "Clear",
+                            fontSize = 14.sp,
+                            color = SoftInk,
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onClear() }
+                        )
+                    }
+                }
+            }
         }
 
         QueueSection.Autoplay -> Column(
@@ -1892,6 +2041,8 @@ fun QueueSongRow(
     rowHeight: Dp = 56.dp,
     artWidth: Dp = 44.dp,
     canReorder: Boolean = false,
+    canSwipeRemove: Boolean = false,
+    onSwipeRemove: () -> Unit = {},
     isDraggingOverride: Boolean = false,
     translationYOverride: Float = 0f,
     onExternalDragStart: () -> Unit = {},
@@ -1901,12 +2052,16 @@ fun QueueSongRow(
     val currentOnDragStart by rememberUpdatedState(onExternalDragStart)
     val currentOnDrag by rememberUpdatedState(onExternalDrag)
     val currentOnDragEnd by rememberUpdatedState(onExternalDragEnd)
+    val currentOnSwipeRemove by rememberUpdatedState(onSwipeRemove)
+
+    val swipeScope = rememberCoroutineScope()
+    val swipeOffsetX = remember { Animatable(0f) }
+    val removeThresholdPx = with(LocalDensity.current) { 96.dp.toPx() }
 
     var rowTopPx by remember { mutableFloatStateOf(999f) }
     val fadeZonePx = with(LocalDensity.current) { 52.dp.toPx() }
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(rowHeight)
@@ -1923,66 +2078,139 @@ fun QueueSongRow(
                     alpha = ((rowTopPx - fadeZonePx * 0.65f) / (fadeZonePx * 0.55f)).coerceIn(0f, 1f)
                 }
             }
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClick() }
-            .padding(horizontal = HPad)
     ) {
-        Box(
-            modifier = Modifier
-                .size(width = artWidth, height = 44.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(coverColor)
-        ) {
-            if (imageUrl != null) {
-                StaticOriginalImage(
-                    imageUrl = imageUrl,
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 15.dp, end = 14.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    fontSize = 14.sp,
-                    color = Ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (isExplicit) ExplicitBadge(size = 11.dp, modifier = Modifier.padding(start = 5.dp))
-            }
-            Text(
-                text = artist,
-                fontSize = 11.sp,
-                color = FaintInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (canReorder) {
+        if (canSwipeRemove && swipeOffsetX.value < -4f) {
+            val revealAlpha = (-swipeOffsetX.value / removeThresholdPx).coerceIn(0f, 1f)
             Box(
-                contentAlignment = Alignment.Center,
+                contentAlignment = Alignment.CenterEnd,
                 modifier = Modifier
-                    .size(36.dp)
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures(
-                            onDragStart = { currentOnDragStart() },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                currentOnDrag(dragAmount)
-                            },
-                            onDragEnd = { currentOnDragEnd() },
-                            onDragCancel = { currentOnDragEnd() }
+                    .fillMaxSize()
+                    .padding(horizontal = HPad)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFE53935).copy(alpha = 0.18f + 0.72f * revealAlpha))
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.DeleteOutline,
+                        contentDescription = "Remove from queue",
+                        tint = Color.White.copy(alpha = revealAlpha),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = swipeOffsetX.value
+                }
+                .padding(horizontal = HPad)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .then(
+                        if (canSwipeRemove) {
+                            Modifier.pointerInput(canSwipeRemove) {
+                                detectHorizontalDragGestures(
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        val next = (swipeOffsetX.value + dragAmount).coerceIn(-removeThresholdPx * 1.6f, 0f)
+                                        if (next < 0f || swipeOffsetX.value < 0f) {
+                                            change.consume()
+                                            swipeScope.launch { swipeOffsetX.snapTo(next) }
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        if (swipeOffsetX.value <= -removeThresholdPx) {
+                                            swipeScope.launch {
+                                                swipeOffsetX.animateTo(-removeThresholdPx * 3f, tween(160))
+                                                currentOnSwipeRemove()
+                                            }
+                                        } else {
+                                            swipeScope.launch {
+                                                swipeOffsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                            }
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        swipeScope.launch {
+                                            swipeOffsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                        }
+                                    }
+                                )
+                            }
+                        } else Modifier
+                    )
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClick() }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = artWidth, height = 44.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(coverColor)
+                ) {
+                    if (imageUrl != null) {
+                        StaticOriginalImage(
+                            imageUrl = imageUrl,
+                            contentDescription = title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
-            ) {
-                ReorderHandle()
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 15.dp, end = 14.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = title,
+                            fontSize = 14.sp,
+                            color = Ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (isExplicit) ExplicitBadge(size = 11.dp, modifier = Modifier.padding(start = 5.dp))
+                    }
+                    Text(
+                        text = artist,
+                        fontSize = 11.sp,
+                        color = FaintInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (canReorder) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragStart = { currentOnDragStart() },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    currentOnDrag(dragAmount)
+                                },
+                                onDragEnd = { currentOnDragEnd() },
+                                onDragCancel = { currentOnDragEnd() }
+                            )
+                        }
+                ) {
+                    ReorderHandle()
+                }
             }
         }
     }
