@@ -743,6 +743,7 @@ object PlayerManager {
         return MediaItem.Builder()
             .setUri(uri)
             .setMediaId(track.id.toString())
+            .setCustomCacheKey(track.id.toString())
             .apply {
                 if (isHls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
             }
@@ -875,6 +876,13 @@ object PlayerManager {
             }
         }
     }
+    fun isTrackCachedInPlaybackCache(trackId: UUID): Boolean {
+        val cache = audioCache ?: return false
+        return runCatching {
+            cache.getCachedBytes(trackId.toString(), 0L, Long.MAX_VALUE) > 0L
+        }.getOrDefault(false)
+    }
+
     private fun beginCrossfade(
         nextIdx: Int,
         nextTrack: PlayingTrack,
@@ -883,6 +891,7 @@ object PlayerManager {
     ) {
         val appCtx = appContext ?: return
         if (DownloadManager.getLocalFile(nextTrack.id) == null &&
+            !isTrackCachedInPlaybackCache(nextTrack.id) &&
             !AppSettingsManager.isStreamingAllowed(appCtx)
         ) {
             return
@@ -1098,7 +1107,7 @@ object PlayerManager {
         if (localFile != null) {
             return Uri.fromFile(localFile)
         }
-        if (!AppSettingsManager.isStreamingAllowed(appContext)) {
+        if (!isTrackCachedInPlaybackCache(track.id) && !AppSettingsManager.isStreamingAllowed(appContext)) {
             appContext?.let { ctx ->
                 Toast.makeText(
                     ctx,

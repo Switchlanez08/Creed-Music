@@ -499,10 +499,29 @@ object JellyfinManager {
     }
 
     private val audioDetailsCache = java.util.concurrent.ConcurrentHashMap<UUID, Pair<String?, String>>()
+    private const val AUDIO_DETAILS_PREFS = "jellyfin_audio_details_cache"
+
+    private fun readPersistedAudioDetails(itemId: UUID): Pair<String?, String>? {
+        val raw = appContext?.getSharedPreferences(AUDIO_DETAILS_PREFS, Context.MODE_PRIVATE)
+            ?.getString(itemId.toString(), null) ?: return null
+        val sep = raw.indexOf('|')
+        if (sep < 0) return null
+        val label = raw.substring(0, sep).takeIf { it.isNotEmpty() }
+        val details = raw.substring(sep + 1)
+        if (details.isEmpty()) return null
+        return (label to details).also { audioDetailsCache[itemId] = it }
+    }
+
+    private fun savePersistedAudioDetails(itemId: UUID, pair: Pair<String?, String>) {
+        appContext?.getSharedPreferences(AUDIO_DETAILS_PREFS, Context.MODE_PRIVATE)?.edit {
+            putString(itemId.toString(), "${pair.first.orEmpty()}|${pair.second}")
+        }
+    }
 
     suspend fun getTrackAudioDetails(itemId: UUID): Pair<String?, String>? =
         withContext(Dispatchers.IO) {
             audioDetailsCache[itemId]?.let { return@withContext it }
+            readPersistedAudioDetails(itemId)?.let { return@withContext it }
 
             val currentApi = api ?: return@withContext null
             val currentUserId = userId ?: return@withContext null
@@ -522,6 +541,7 @@ object JellyfinManager {
                     it.type == org.jellyfin.sdk.model.api.MediaStreamType.AUDIO
                 } ?: return@runCatching null
 
+                val effectiveBitRate = audioStream.bitRate ?: source.bitrate
                 val (isLossless, qualityLabel) = formatAudioQuality(
                     container = source.container,
                     codec = audioStream.codec,
@@ -530,11 +550,12 @@ object JellyfinManager {
                     channels = audioStream.channels,
                     bitDepth = audioStream.bitDepth,
                     sampleRate = audioStream.sampleRate,
-                    bitRate = audioStream.bitRate
+                    bitRate = effectiveBitRate
                 )
 
                 val bitDepth = audioStream.bitDepth
                 val sampleRate = audioStream.sampleRate
+                val kbps = (effectiveBitRate ?: 0) / 1000
                 val codecUpper = (audioStream.codec ?: source.container ?: "").uppercase()
 
                 val khzText = sampleRate?.let { sr ->
@@ -555,14 +576,19 @@ object JellyfinManager {
                         listOfNotNull(specPrefix, codecUpper.takeIf { it.isNotEmpty() }, qualityLabel ?: "Lossless").joinToString(" ")
                     isLossless ->
                         listOfNotNull(codecUpper.takeIf { it.isNotEmpty() }, qualityLabel ?: "Lossless").joinToString(" ")
+                    kbps > 0 && codecUpper.isNotEmpty() ->
+                        "$kbps kbps $codecUpper"
                     specPrefix.isNotEmpty() && codecUpper.isNotEmpty() ->
                         "$specPrefix $codecUpper"
+                    codecUpper.isNotEmpty() ->
+                        codecUpper
                     else ->
-                        qualityLabel ?: "High Efficiency Audio"
+                        qualityLabel ?: "Audio"
                 }
 
                 val pair = qualityLabel to details
                 audioDetailsCache[itemId] = pair
+                savePersistedAudioDetails(itemId, pair)
                 pair
             }.getOrNull()
         }

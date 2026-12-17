@@ -254,10 +254,13 @@ fun NowPlayingScreen(
     val displayImageUrl = track?.imageUrl
     val displayIsVideo = track?.isVideo == true
     val context = LocalContext.current
-    val isDownloaded =
-        remember(track?.id) { track?.id?.let { DownloadManager.isDownloaded(it) } == true }
+    val isCachedOrDownloaded = remember(track?.id) {
+        track?.id?.let {
+            DownloadManager.isDownloaded(it) || PlayerManager.isTrackCachedInPlaybackCache(it)
+        } == true
+    }
     val activeStreamBitrate = AppSettingsManager.resolveActiveStreamBitrate(context)
-    val isTranscodingActive = !displayIsVideo && !isDownloaded && activeStreamBitrate != null
+    val isTranscodingActive = !displayIsVideo && !isCachedOrDownloaded && activeStreamBitrate != null
 
     var fetchedQualityInfo by remember(track?.id) { mutableStateOf<Pair<String?, String>?>(null) }
     LaunchedEffect(track?.id, displayIsVideo, isTranscodingActive) {
