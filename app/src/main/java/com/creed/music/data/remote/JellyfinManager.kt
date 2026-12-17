@@ -430,6 +430,14 @@ object JellyfinManager {
         return "${currentApi.baseUrl}/Audio/$itemId/stream?static=true&api_key=$token"
     }
 
+    fun getRemoteSessionCredentials(): Triple<String, String, String>? {
+        val currentApi = api ?: return null
+        val baseUrl = currentApi.baseUrl?.trimEnd('/') ?: return null
+        val token = currentApi.accessToken ?: return null
+        val uid = userId?.toString() ?: return null
+        return Triple(baseUrl, token, uid)
+    }
+
     fun getDirectStreamUrl(itemId: UUID): String? {
         val currentApi = api ?: return null
         val token = currentApi.accessToken ?: return null

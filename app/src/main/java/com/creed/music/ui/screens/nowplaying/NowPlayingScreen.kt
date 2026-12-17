@@ -2525,7 +2525,11 @@ private fun CastChooserDialog(onDismiss: () -> Unit) {
                                     color = Ink
                                 )
                                 Text(
-                                    text = if (isThisConnected) "Connected · Playing on PC" else device.host,
+                                    text = if (isThisConnected) {
+                                        "Connected · ${device.protocol.label}"
+                                    } else {
+                                        "${device.protocol.label} · ${device.host}"
+                                    },
                                     fontSize = 12.sp,
                                     color = SoftInk
                                 )
@@ -2536,6 +2540,28 @@ private fun CastChooserDialog(onDismiss: () -> Unit) {
 
                 if (connected != null) {
                     Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Volume",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SoftInk,
+                            modifier = Modifier.padding(end = 10.dp)
+                        )
+                        androidx.compose.material3.Slider(
+                            value = PcCastManager.remoteVolume,
+                            onValueChange = { PcCastManager.sendVolume(it) },
+                            colors = androidx.compose.material3.SliderDefaults.colors(
+                                thumbColor = Ink,
+                                activeTrackColor = Ink,
+                                inactiveTrackColor = PillBg
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     Row(
                         horizontalArrangement = Arrangement.End,
                         modifier = Modifier.fillMaxWidth()

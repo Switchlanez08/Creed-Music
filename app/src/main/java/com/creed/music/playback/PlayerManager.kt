@@ -1300,7 +1300,7 @@ object PlayerManager {
             // 1. More tracks left in the active queue
             currentIndex + 1 < queue.size -> {
                 val nextIdx = currentIndex + 1
-                if (player != null && player.mediaItemCount == queue.size && nextIdx in 0 until player.mediaItemCount) {
+                if (!PcCastManager.isConnected && player != null && player.mediaItemCount == queue.size && nextIdx in 0 until player.mediaItemCount) {
                     player.seekTo(nextIdx, 0L)
                     completeFullQueueGaplessTransition(nextIdx)
                     if (!player.isPlaying) player.play()
@@ -1337,6 +1337,16 @@ object PlayerManager {
     }
 
     fun skipPrevious() {
+        if (PcCastManager.isConnected) {
+            if (PcCastManager.remotePositionMs > 3000L || queue.isEmpty()) {
+                currentPositionMs = 0L
+                PcCastManager.sendSeek(0L)
+            } else {
+                val prevIndex = if (currentIndex - 1 < 0) queue.lastIndex else currentIndex - 1
+                playTracks(queue, prevIndex)
+            }
+            return
+        }
         val player = exoPlayer ?: return
         cancelActiveCrossfade()
         if (player.currentPosition > 3000L || queue.isEmpty()) {
