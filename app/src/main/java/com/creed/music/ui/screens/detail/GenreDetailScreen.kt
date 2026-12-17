@@ -45,7 +45,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import android.content.res.Configuration
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -333,6 +335,11 @@ fun GenreDetailScreen(
                         modifier = Modifier.align(Alignment.Center)
                     )
                 }
+                val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val squareColumns = if (isLandscape) 4 else 2
+                val videoColumns = if (isLandscape) 3 else 2
+                val gridHPad = if (isLandscape) 24.dp else 16.dp
+
                 LazyColumn(
                     contentPadding = PaddingValues(bottom = 170.dp),
                     modifier = Modifier.fillMaxSize()
@@ -345,14 +352,14 @@ fun GenreDetailScreen(
                                 "Hits by Decade" -> data.hitsByDecade
                                 else -> data.hitsByYear
                             }
-                            items(list.chunked(2)) { pair ->
+                            items(list.chunked(squareColumns)) { rowItems ->
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .padding(horizontal = gridHPad, vertical = 8.dp)
                                 ) {
-                                    pair.forEach { plItem ->
+                                    rowItems.forEach { plItem ->
                                         val plObj = JellyfinPlaylist(
                                             id = plItem.id,
                                             title = plItem.title,
@@ -368,20 +375,22 @@ fun GenreDetailScreen(
                                             )
                                         }
                                     }
-                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                    repeat(squareColumns - rowItems.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
                         "All $genreName Releases", "Essential $genreName Albums" -> {
                             val list = if (section == "All $genreName Releases") data.newReleases else data.essentialAlbums
-                            items(list.chunked(2)) { pair ->
+                            items(list.chunked(squareColumns)) { rowAlbums ->
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .padding(horizontal = gridHPad, vertical = 8.dp)
                                 ) {
-                                    pair.forEach { album ->
+                                    rowAlbums.forEach { album ->
                                         Box(modifier = Modifier.weight(1f)) {
                                             GenreSquareAlbumCard(
                                                 album = album,
@@ -390,19 +399,21 @@ fun GenreDetailScreen(
                                             )
                                         }
                                     }
-                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                    repeat(squareColumns - rowAlbums.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
                         "Featured Artists" -> {
-                            items(data.artists.chunked(2)) { pair ->
+                            items(data.artists.chunked(squareColumns)) { rowArtists ->
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                                        .padding(horizontal = if (isLandscape) 28.dp else 20.dp, vertical = 10.dp)
                                 ) {
-                                    pair.forEach { artist ->
+                                    rowArtists.forEach { artist ->
                                         val haptic = LocalHapticFeedback.current
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -443,24 +454,28 @@ fun GenreDetailScreen(
                                             )
                                         }
                                     }
-                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                    repeat(squareColumns - rowArtists.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
                         "New Music Videos" -> {
-                            items(data.musicVideos.chunked(2)) { pair ->
+                            items(data.musicVideos.chunked(videoColumns)) { rowVideos ->
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .padding(horizontal = gridHPad, vertical = 8.dp)
                                 ) {
-                                    pair.forEach { video ->
+                                    rowVideos.forEach { video ->
                                         Box(modifier = Modifier.weight(1f)) {
                                             GenreMusicVideoCard(video = video, fillWidth = true)
                                         }
                                     }
-                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                    repeat(videoColumns - rowVideos.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }

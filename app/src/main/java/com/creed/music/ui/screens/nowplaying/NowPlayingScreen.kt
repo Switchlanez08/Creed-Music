@@ -3,6 +3,7 @@ package com.creed.music.ui.screens.nowplaying
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -127,6 +128,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -614,17 +616,102 @@ fun NowPlayingScreen(
                     )
             )
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-            ) {
-                Box(
+            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+            if (isLandscape) {
+                LandscapeNowPlayingBody(
+                    isDismissDragging = dragOffsetY > 0f,
+                    title = displayTitle,
+                    artist = displayArtist,
+                    album = displayAlbum,
+                    imageUrl = displayImageUrl,
+                    coverColor = coverColor,
+                    isExplicit = displayExplicit,
+                    isFavourite = isFavourite,
+                    isPlaying = isPlaying,
+                    isVideo = displayIsVideo,
+                    isVideoFullscreen = isVideoFullscreen,
+                    qualityLabel = displayQualityLabel,
+                    qualityBadgeKey = qualityBadgeKey,
+                    mode = mode,
+                    lyrics = activeLyrics,
+                    totalDurMs = totalDurMs,
+                    continueEntries = continueEntries,
+                    autoplayItems = effectiveAutoplayItems,
+                    shuffleOn = shuffleOn,
+                    repeatMode = repeatMode,
+                    autoplayOn = autoplayOn,
+                    onEnterFullscreen = { isVideoFullscreen = true },
+                    onTitleArtistClick = { if (track != null) showGoToSheet = true },
+                    onFavouriteClick = toggleFavorite,
+                    onMoreClick = { track?.let { SongMenuManager.open(it) } },
+                    onQualityClick = { showQualityDialog = true },
+                    onLyricsClick = {
+                        if (!displayIsVideo) {
+                            mode = if (mode == NpMode.Lyrics) NpMode.Artwork else NpMode.Lyrics
+                        }
+                    },
+                    onCastClick = {
+                        if (onCastClick != null) onCastClick() else showCastDialog = true
+                    },
+                    onQueueClick = {
+                        mode = if (mode == NpMode.Queue) NpMode.Artwork else NpMode.Queue
+                    },
+                    onShuffle = {
+                        PlayerManager.toggleShuffle()
+                        onShuffleChanged(PlayerManager.isShuffleEnabled)
+                    },
+                    onRepeat = {
+                        PlayerManager.cycleRepeatMode()
+                        onRepeatChanged(PlayerManager.repeatMode != RepeatMode.OFF)
+                    },
+                    onAutoplay = {
+                        PlayerManager.toggleAutoplay()
+                        onAutoplayChanged(PlayerManager.isAutoplayEnabled)
+                    },
+                    onContinueClick = { originalIndex ->
+                        PlayerManager.playTracks(queueList, originalIndex)
+                    },
+                    onAutoplayItemClick = { item ->
+                        val idx = fetchedAutoplayTracks.indexOfFirst { it.id.toString() == item.id }
+                        if (idx >= 0) {
+                            PlayerManager.playFromAutoplay(idx)
+                        } else {
+                            onAutoplayItemClick(item)
+                        }
+                    },
+                    onHistoryItemClick = { item ->
+                        val idx = queueList.indexOfFirst { it.id.toString() == item.id }
+                        if (idx >= 0) {
+                            PlayerManager.playTracks(queueList, idx)
+                        } else {
+                            runCatching { UUID.fromString(item.id) }.getOrNull()?.let { uuid ->
+                                val historyTrack = PlayingTrack(
+                                    id = uuid,
+                                    title = item.title,
+                                    artist = item.artist,
+                                    albumTitle = "History",
+                                    imageUrl = item.imageUrl,
+                                    isExplicit = item.isExplicit
+                                )
+                                PlayerManager.playTracks(listOf(historyTrack), 0)
+                            }
+                            onHistoryItemClick(item)
+                        }
+                    }
+                )
+            } else {
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
                     Reveal(
                         visible = mode == NpMode.Artwork,
                         enter = fadeIn(tween(300)),
@@ -772,6 +859,7 @@ fun NowPlayingScreen(
                             mode = if (mode == NpMode.Queue) NpMode.Artwork else NpMode.Queue
                         }
                     )
+                }
                 }
             }
 
@@ -933,6 +1021,538 @@ fun NowPlayingScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/* ─────────────────────────────── Landscape layout ─────────────────────────────── */
+
+@Composable
+private fun LandscapeNowPlayingBody(
+    isDismissDragging: Boolean,
+    title: String,
+    artist: String,
+    album: String,
+    imageUrl: String?,
+    coverColor: Color,
+    isExplicit: Boolean,
+    isFavourite: Boolean,
+    isPlaying: Boolean,
+    isVideo: Boolean,
+    isVideoFullscreen: Boolean,
+    qualityLabel: String?,
+    qualityBadgeKey: String?,
+    mode: NpMode,
+    lyrics: List<LyricLine>,
+    totalDurMs: Long,
+    continueEntries: List<QueueEntry>,
+    autoplayItems: List<NowPlayingListItem>,
+    shuffleOn: Boolean,
+    repeatMode: RepeatMode,
+    autoplayOn: Boolean,
+    onEnterFullscreen: () -> Unit,
+    onTitleArtistClick: () -> Unit,
+    onFavouriteClick: () -> Unit,
+    onMoreClick: () -> Unit,
+    onQualityClick: () -> Unit,
+    onLyricsClick: () -> Unit,
+    onCastClick: () -> Unit,
+    onQueueClick: () -> Unit,
+    onShuffle: () -> Unit,
+    onRepeat: () -> Unit,
+    onAutoplay: () -> Unit,
+    onContinueClick: (Int) -> Unit,
+    onAutoplayItemClick: (NowPlayingListItem) -> Unit,
+    onHistoryItemClick: (NowPlayingListItem) -> Unit
+) {
+    val exoPlayer = PlayerManager.exoPlayer
+    val videoAspect by animateFloatAsState(
+        targetValue = rememberVideoAspectRatio(exoPlayer),
+        animationSpec = tween(250),
+        label = "landscape_video_aspect"
+    )
+    val isUserPaused = !isPlaying && (exoPlayer?.playWhenReady == false)
+    val artScale by animateFloatAsState(
+        targetValue = if (isVideo || !isUserPaused) 1f else 0.92f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        label = "landscape_art_scale"
+    )
+    val shape = RoundedCornerShape(14.dp)
+    val haptics = LocalHapticFeedback.current
+    val queue = PlayerManager.queue
+    val activeIdx = PlayerManager.currentIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+    val pageCount = queue.size.coerceAtLeast(1)
+
+    val pagerState = rememberPagerState(
+        initialPage = activeIdx,
+        pageCount = { pageCount }
+    )
+    var pendingSwipePage by remember { mutableIntStateOf(-1) }
+
+    LaunchedEffect(activeIdx, pageCount) {
+        if (pendingSwipePage == activeIdx) {
+            pendingSwipePage = -1
+            return@LaunchedEffect
+        }
+        if (pendingSwipePage != -1) return@LaunchedEffect
+        if (activeIdx in 0 until pageCount && pagerState.currentPage != activeIdx && !pagerState.isScrollInProgress) {
+            if (kotlin.math.abs(pagerState.currentPage - activeIdx) == 1) {
+                pagerState.animateScrollToPage(
+                    page = activeIdx,
+                    animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+                )
+            } else {
+                pagerState.scrollToPage(activeIdx)
+            }
+        }
+    }
+
+    LaunchedEffect(pagerState.settledPage) {
+        val settled = pagerState.settledPage
+        if (queue.isNotEmpty() && settled in queue.indices && settled != activeIdx) {
+            pendingSwipePage = settled
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (settled == activeIdx + 1) {
+                PlayerManager.skipNext()
+            } else {
+                PlayerManager.playTracks(queue, settled)
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 12.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            // LEFT PANE: Large square / video artwork
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(0.45f)
+                    .fillMaxHeight()
+                    .padding(vertical = 8.dp)
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    key = { page -> "land_${queue.getOrNull(page)?.id?.toString() ?: "page"}_$page" },
+                    userScrollEnabled = !isVideoFullscreen && pageCount > 1 && !isDismissDragging,
+                    pageSpacing = 16.dp,
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    val pageTrack = queue.getOrNull(page)
+                    val isCurrentPage = page == activeIdx
+                    val pageIsVideo = pageTrack?.isVideo ?: isVideo
+                    val pageImageUrl = pageTrack?.imageUrl ?: if (page == activeIdx) imageUrl else null
+                    val pageTitle = pageTrack?.title ?: title
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .aspectRatio(if (pageIsVideo) videoAspect else 1f)
+                                .graphicsLayer {
+                                    scaleX = if (isCurrentPage) artScale else 0.94f
+                                    scaleY = if (isCurrentPage) artScale else 0.94f
+                                }
+                                .shadow(
+                                    elevation = 16.dp,
+                                    shape = shape,
+                                    clip = false,
+                                    ambientColor = Color.Black.copy(alpha = 0.34f),
+                                    spotColor = Color.Black.copy(alpha = 0.34f)
+                                )
+                                .clip(shape)
+                                .background(if (pageIsVideo) Color.Black else coverColor)
+                        ) {
+                            if (pageIsVideo && isCurrentPage) {
+                                VideoSurface(
+                                    player = if (isVideoFullscreen) null else exoPlayer,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                FullscreenGlyphButton(
+                                    onClick = onEnterFullscreen,
+                                    modifier = Modifier.align(Alignment.TopStart)
+                                )
+                            } else if (pageImageUrl != null) {
+                                if (isCurrentPage) {
+                                    SingleAnimatedCover(
+                                        ownerId = "now_playing_landscape",
+                                        imageUrl = pageImageUrl,
+                                        contentDescription = pageTitle,
+                                        startupDelayMs = 240L,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    StaticOriginalImage(
+                                        imageUrl = pageImageUrl,
+                                        contentDescription = pageTitle,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // RIGHT PANE: Title/Artist header + Mode Body (Controls / Lyrics / Queue) + Bottom Mode Bar
+            Column(
+                modifier = Modifier
+                    .weight(0.55f)
+                    .fillMaxHeight()
+                    .padding(end = 6.dp)
+            ) {
+                // Header row (shown on Controls & Lyrics views; hidden on Queue view just like Apple Music)
+                if (mode != NpMode.Queue) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 6.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onTitleArtistClick
+                                )
+                                .padding(end = 8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = title,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight(760),
+                                    letterSpacing = (-0.35).sp,
+                                    color = Ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (isExplicit) {
+                                    ExplicitBadge(size = 12.dp, modifier = Modifier.padding(start = 6.dp))
+                                }
+                            }
+                            Text(
+                                text = artist,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight(450),
+                                letterSpacing = (-0.2).sp,
+                                color = SoftInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        CircleIconButton(
+                            iconKey = if (isFavourite) "rating_star_filled" else "rating_star",
+                            fallbackVector = if (isFavourite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                            description = "Favourite",
+                            tint = Ink,
+                            onClick = onFavouriteClick
+                        )
+                        CircleIconButton(
+                            iconKey = "action_more",
+                            fallbackVector = Icons.Filled.MoreHoriz,
+                            description = "More",
+                            tint = Ink,
+                            onClick = onMoreClick
+                        )
+                    }
+                }
+
+                // Middle Body: Transport Controls (default) / Lyrics / Queue
+                Crossfade(
+                    targetState = mode,
+                    animationSpec = tween(220),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    label = "landscape_right_body"
+                ) { activeMode ->
+                    when (activeMode) {
+                        NpMode.Artwork -> {
+                            LandscapeTransportBody(
+                                isPlaying = isPlaying,
+                                qualityLabel = qualityLabel,
+                                qualityBadgeKey = qualityBadgeKey,
+                                onQualityClick = onQualityClick
+                            )
+                        }
+                        NpMode.Lyrics -> {
+                            val noopScroll = remember { object : NestedScrollConnection {} }
+                            LyricsContent(
+                                lyrics = lyrics,
+                                durationMs = totalDurMs,
+                                scrollConnection = noopScroll,
+                                onAtTop = {}
+                            )
+                        }
+                        NpMode.Queue -> {
+                            val noopScroll = remember { object : NestedScrollConnection {} }
+                            QueueContent(
+                                album = album,
+                                continueItems = continueEntries,
+                                autoplayItems = autoplayItems,
+                                shuffleOn = shuffleOn,
+                                repeatMode = repeatMode,
+                                autoplayOn = autoplayOn,
+                                onShuffle = onShuffle,
+                                onRepeat = onRepeat,
+                                onAutoplay = onAutoplay,
+                                onContinueClick = onContinueClick,
+                                onAutoplayItemClick = onAutoplayItemClick,
+                                onHistoryItemClick = onHistoryItemClick,
+                                scrollConnection = noopScroll,
+                                onAtTop = {}
+                            )
+                        }
+                    }
+                }
+
+                // Bottom Mode Bar: Lyrics | Cast | Queue
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    ModeButton(
+                        active = !isVideo && mode == NpMode.Lyrics,
+                        enabled = !isVideo,
+                        onClick = onLyricsClick,
+                        useFilledState = true,
+                        inactiveTint = if (isVideo) FaintInk.copy(alpha = 0.35f) else Ink
+                    ) { tint ->
+                        PackableIcon(
+                            iconKey = if (!isVideo && mode == NpMode.Lyrics) "playback_lyrics_filled" else "playback_lyrics",
+                            contentDescription = "Lyrics",
+                            tint = tint,
+                            fallbackVector = if (!isVideo && mode == NpMode.Lyrics) Icons.Filled.FormatQuote else Icons.Outlined.FormatQuote,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+
+                    ModeButton(
+                        active = false,
+                        onClick = onCastClick
+                    ) { tint ->
+                        PackableIcon(
+                            iconKey = "output_cast",
+                            contentDescription = "Cast",
+                            tint = tint,
+                            fallbackVector = Icons.Filled.Cast,
+                            modifier = Modifier.size(25.dp)
+                        )
+                    }
+
+                    ModeButton(
+                        active = mode == NpMode.Queue,
+                        onClick = onQueueClick,
+                        useFilledState = true
+                    ) { tint ->
+                        PackableIcon(
+                            iconKey = if (mode == NpMode.Queue) "playback_queue_active" else "playback_queue",
+                            contentDescription = "Up Next Queue",
+                            tint = tint,
+                            fallbackVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LandscapeTransportBody(
+    isPlaying: Boolean,
+    qualityLabel: String?,
+    qualityBadgeKey: String?,
+    onQualityClick: () -> Unit
+) {
+    val totalDurMs = PlayerManager.durationMs
+    val currentPosMs = PlayerManager.currentPositionMs
+    val progressFraction = if (totalDurMs > 0L) {
+        (currentPosMs.toFloat() / totalDurMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    var scrubFraction by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    if (!isDragging) scrubFraction = progressFraction
+    var barWidthPx by remember { mutableIntStateOf(1) }
+    val barHeight by animateDpAsState(if (isDragging) 9.dp else 5.dp, label = "land_bar_height")
+    val shownPos = if (isDragging) (scrubFraction * totalDurMs).toLong() else currentPosMs
+
+    Column(
+        verticalArrangement = Arrangement.SpaceEvenly,
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(vertical = 8.dp)
+    ) {
+        // Scrubber + Timestamps + Quality Badge
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .onSizeChanged { barWidthPx = it.width.coerceAtLeast(1) }
+                    .pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            val newFrac = (offset.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
+                            scrubFraction = newFrac
+                            PlayerManager.seekToFraction(newFrac)
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { isDragging = true },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                scrubFraction = (change.position.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
+                            },
+                            onDragEnd = {
+                                PlayerManager.seekToFraction(scrubFraction)
+                                isDragging = false
+                            },
+                            onDragCancel = { isDragging = false }
+                        )
+                    }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(barHeight)
+                        .clip(CircleShape)
+                        .background(PillBg)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(scrubFraction)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(Ink)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(18.dp)
+            ) {
+                Text(
+                    text = formatMillis(shownPos),
+                    fontSize = 11.sp,
+                    color = FaintInk,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                )
+                if (qualityLabel != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onQualityClick
+                            )
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        if (qualityBadgeKey != null) {
+                            PackableIcon(
+                                iconKey = qualityBadgeKey,
+                                contentDescription = qualityLabel,
+                                tint = SoftInk,
+                                fallbackVector = if (qualityBadgeKey == "spatial_audio") Icons.Filled.SurroundSound else Icons.Filled.GraphicEq,
+                                modifier = Modifier
+                                    .padding(end = 5.dp)
+                                    .size(14.dp)
+                            )
+                        }
+                        Text(
+                            text = qualityLabel,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SoftInk
+                        )
+                    }
+                }
+                Text(
+                    text = "-${formatMillis((totalDurMs - shownPos).coerceAtLeast(0L))}",
+                    fontSize = 11.sp,
+                    color = FaintInk,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
+            }
+        }
+
+        // Centered Transport Controls (Previous | Play/Pause | Next — no volume slider)
+        Row(
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            PressableBox(
+                onClick = { PlayerManager.skipPrevious() },
+                modifier = Modifier.size(60.dp)
+            ) {
+                PackableIcon(
+                    iconKey = "playback_prev",
+                    contentDescription = "Previous",
+                    tint = Ink,
+                    fallbackVector = Icons.Filled.SkipPrevious,
+                    modifier = Modifier.size(44.dp)
+                )
+            }
+
+            PressableBox(
+                onClick = { PlayerManager.togglePlayPause() },
+                modifier = Modifier.size(68.dp)
+            ) {
+                Crossfade(targetState = isPlaying, animationSpec = tween(150), label = "land_play_pause") { playing ->
+                    PackableIcon(
+                        iconKey = if (playing) "playback_pause" else "playback_play",
+                        contentDescription = if (playing) "Pause" else "Play",
+                        tint = Ink,
+                        fallbackVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        modifier = Modifier.size(54.dp)
+                    )
+                }
+            }
+
+            PressableBox(
+                onClick = { PlayerManager.skipNext() },
+                modifier = Modifier.size(60.dp)
+            ) {
+                PackableIcon(
+                    iconKey = "playback_next",
+                    contentDescription = "Next",
+                    tint = Ink,
+                    fallbackVector = Icons.Filled.SkipNext,
+                    modifier = Modifier.size(44.dp)
+                )
             }
         }
     }

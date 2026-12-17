@@ -93,6 +93,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
+            val disableLandscape = AppSettingsManager.disableLandscapeMode
+            androidx.compose.runtime.LaunchedEffect(disableLandscape) {
+                requestedOrientation = if (disableLandscape) {
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                } else {
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            }
             val context = LocalContext.current
             var isReady by remember { mutableStateOf(false) }
             var isLoggedIn by remember { mutableStateOf(false) }

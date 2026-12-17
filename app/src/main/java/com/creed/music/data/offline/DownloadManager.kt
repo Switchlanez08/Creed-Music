@@ -311,9 +311,11 @@ object DownloadManager {
 @Composable
 fun TrackDownloadBadge(
     trackId: UUID,
-    tintColor: Color = AppTheme.colors.faintInk,
+    tintColor: Color = Color.Unspecified,
     modifier: Modifier = Modifier
 ) {
+    val colors = AppTheme.colors
+    val actualTintColor = if (tintColor == Color.Unspecified) colors.faintInk else tintColor
     val state = DownloadManager.trackStates[trackId]
         ?: if (DownloadManager.isDownloaded(trackId)) TrackDownloadState.Downloaded else TrackDownloadState.NotDownloaded
     if (state is TrackDownloadState.NotDownloaded) return
@@ -327,7 +329,7 @@ fun TrackDownloadBadge(
             val diameter = size.minDimension - strokeW
             val topLeft = Offset(strokeW / 2f, strokeW / 2f)
             drawArc(
-                color = tintColor.copy(alpha = 0.35f),
+                color = actualTintColor.copy(alpha = 0.35f),
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -337,7 +339,7 @@ fun TrackDownloadBadge(
             )
             if (progress > 0f) {
                 drawArc(
-                    color = tintColor,
+                    color = actualTintColor,
                     startAngle = -90f,
                     sweepAngle = 360f * progress,
                     useCenter = false,
@@ -355,7 +357,7 @@ fun TrackDownloadBadge(
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
         ) {
             val r = size.minDimension / 2f
-            drawCircle(color = tintColor, radius = r)
+            drawCircle(color = actualTintColor, radius = r)
             val strokeW = 1.8.dp.toPx()
             val topY = center.y - r * 0.42f
             val bottomY = center.y + r * 0.40f

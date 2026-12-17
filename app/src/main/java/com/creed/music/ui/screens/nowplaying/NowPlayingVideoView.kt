@@ -183,7 +183,7 @@ private const val VIDEO_ORIENT_LANDSCAPE = 1
 private const val VIDEO_ORIENT_PORTRAIT = 2
 
 /** true = expanding a wide video turns the screen to landscape straight away. false = opens vertically by default. */
-private const val VideoExpandsToLandscape = false
+private const val VideoExpandsToLandscape = true
 
 /**
  * Fullscreen video layout:
@@ -215,10 +215,10 @@ fun VideoFullscreen(
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    // Default to horizontal for wide videos when VideoExpandsToLandscape is true
+    // Match the phone's current orientation on expand; user can toggle via the top-right rotate button
     var orientMode by rememberSaveable {
         mutableIntStateOf(
-            if (VideoExpandsToLandscape && videoAspect >= 1f) {
+            if (isLandscape) {
                 VIDEO_ORIENT_LANDSCAPE
             } else {
                 VIDEO_ORIENT_PORTRAIT
@@ -247,7 +247,11 @@ fun VideoFullscreen(
             if (controller != null && previousBehavior != null) {
                 controller.systemBarsBehavior = previousBehavior
             }
-            activity?.requestedOrientation = originalOrientation
+            activity?.requestedOrientation = if (com.creed.music.AppSettingsManager.disableLandscapeMode) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                originalOrientation
+            }
         }
     }
 

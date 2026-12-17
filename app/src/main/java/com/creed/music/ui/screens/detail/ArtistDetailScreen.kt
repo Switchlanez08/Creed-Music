@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -54,7 +55,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import android.content.res.Configuration
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -70,7 +73,7 @@ import java.util.UUID
 fun ArtistDetailScreen(
     artistId: UUID? = null,
     artistName: String = "Kendrick Lamar",
-    bannerColor: Color = AppTheme.colors.surfaceCard,
+    bannerColor: Color = Color.Unspecified,
     downloadedOnly: Boolean = false,
     onBackClick: () -> Unit = {},
     onAlbumClick: (JellyfinAlbum) -> Unit = {},
@@ -80,6 +83,7 @@ fun ArtistDetailScreen(
 ) {
     var detail by remember { mutableStateOf<JellyfinArtistDetail?>(null) }
     val colors = rememberDetailAdaptiveColors(detail?.heroImageUrl)
+    val bannerColor = if (bannerColor == Color.Unspecified) colors.surfaceCard else bannerColor
     SideEffect {
         ActiveScreenTheme.activeTopUrl = detail?.heroImageUrl
     }
@@ -250,6 +254,8 @@ fun ArtistDetailScreen(
         )
     }
 
+    val isMainLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     CompositionLocalProvider(
         LocalAppColors provides colors
     ) {
@@ -262,59 +268,320 @@ fun ArtistDetailScreen(
                 contentPadding = PaddingValues(bottom = 170.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                // 1. Hero Banner + Gradient Fade + Artist Name
+                // 1. Hero Banner + Gradient Fade + Artist Name (Side-by-side faded Cover & Logo/Controls in Landscape)
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(415.dp)
-                            .background(bannerColor)
-                    ) {
-                        if (heroImageUrl != null) {
-                            SingleAnimatedCover(
-                                ownerId = "artist_detail_${artistId ?: artistName}",
-                                imageUrl = heroImageUrl,
-                                contentDescription = displayName,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                    if (isMainLandscape && !showBio) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(350.dp)
+                                .background(pageBg)
+                        ) {
+                            // Left Side: Unclipped Artist Hero with soft right & bottom fade into pageBg
+                            Box(
+                                modifier = Modifier
+                                    .weight(0.48f)
+                                    .fillMaxHeight()
+                                    .background(bannerColor)
+                            ) {
+                                if (heroImageUrl != null) {
+                                    SingleAnimatedCover(
+                                        ownerId = "artist_detail_${artistId ?: artistName}",
+                                        imageUrl = heroImageUrl,
+                                        contentDescription = displayName,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                // Soft horizontal fade on the right edge into pageBg
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                0.00f to Color.Transparent,
+                                                0.62f to Color.Transparent,
+                                                0.84f to pageBg.copy(alpha = 0.55f),
+                                                0.95f to pageBg.copy(alpha = 0.90f),
+                                                1.00f to pageBg
+                                            )
+                                        )
+                                )
+                                // Soft vertical fade on the bottom edge into pageBg
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0.00f to Color.Transparent,
+                                                0.65f to Color.Transparent,
+                                                0.85f to pageBg.copy(alpha = 0.55f),
+                                                0.96f to pageBg.copy(alpha = 0.92f),
+                                                1.00f to pageBg
+                                            )
+                                        )
+                                )
+                            }
+
+                            // Right Side: Logo/Name + Info / Play / Favourite Buttons
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(0.52f)
+                                    .statusBarsPadding()
+                                    .padding(end = 28.dp)
+                            ) {
+                                if (AppSettingsManager.artistLogosEnabled && logoImageUrl != null) {
+                                    StaticOriginalImage(
+                                        imageUrl = logoImageUrl,
+                                        contentDescription = displayName,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.75f)
+                                            .height(76.dp)
+                                            .padding(bottom = 12.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = displayName,
+                                        fontSize = 32.sp,
+                                        fontWeight = FontWeight(900),
+                                        color = colors.ink,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(bottom = 12.dp)
+                                    )
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(
+                                        onClick = { showBio = true },
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        PackableIcon(
+                                            iconKey = "action_info",
+                                            contentDescription = "Artist Info",
+                                            tint = colors.ink,
+                                            fallbackVector = Icons.Outlined.Info,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (playableTopSongs.isNotEmpty()) {
+                                                PlayerManager.playTracks(playableTopSongs, 0)
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .size(68.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.accent)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PlayArrow,
+                                            contentDescription = "Play Artist",
+                                            tint = colors.onAccent,
+                                            modifier = Modifier.size(36.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = toggleFavorite,
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        PackableIcon(
+                                            iconKey = if (isFavorite) "rating_star_filled" else "rating_star",
+                                            contentDescription = if (isFavorite) "Unfavourite Artist" else "Favourite Artist",
+                                            tint = colors.ink,
+                                            fallbackVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
+                    } else if (isMainLandscape && showBio) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(350.dp)
+                                .background(pageBg)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(0.5f)
+                                    .fillMaxHeight()
+                                    .background(bannerColor)
+                            ) {
+                                if (heroImageUrl != null) {
+                                    SingleAnimatedCover(
+                                        ownerId = "artist_detail_${artistId ?: artistName}",
+                                        imageUrl = heroImageUrl,
+                                        contentDescription = displayName,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                0.00f to Color.Transparent,
+                                                0.60f to Color.Transparent,
+                                                0.82f to pageBg.copy(alpha = 0.55f),
+                                                0.94f to pageBg.copy(alpha = 0.90f),
+                                                1.00f to pageBg
+                                            )
+                                        )
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0.00f to Color.Transparent,
+                                                0.62f to Color.Transparent,
+                                                0.84f to pageBg.copy(alpha = 0.55f),
+                                                0.95f to pageBg.copy(alpha = 0.92f),
+                                                1.00f to pageBg
+                                            )
+                                        )
+                                )
+                            }
+                            Column(
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(0.5f)
+                                    .fillMaxHeight()
+                                    .statusBarsPadding()
+                                    .padding(start = 16.dp, end = 28.dp)
+                            ) {
+                                Text(
+                                    text = displayName,
+                                    fontSize = 34.sp,
+                                    fontWeight = FontWeight(900),
+                                    color = colors.ink,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(bottom = 14.dp)
+                                )
+                                val origin = detail?.originLocation
+                                val born = detail?.birthDateText
+                                if (!origin.isNullOrEmpty() || !born.isNullOrEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = 12.dp)
+                                    ) {
+                                        if (!origin.isNullOrEmpty()) {
+                                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                Text("From", fontSize = 13.sp, color = colors.softInk)
+                                                Text(
+                                                    origin,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.ink
+                                                )
+                                            }
+                                        }
+                                        if (!born.isNullOrEmpty()) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("Born", fontSize = 13.sp, color = colors.softInk)
+                                                Text(
+                                                    born,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.ink
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                val genres = detail?.genres ?: emptyList()
+                                if (genres.isNotEmpty()) {
+                                    Text(
+                                        "Genre",
+                                        fontSize = 13.sp,
+                                        color = colors.softInk,
+                                        modifier = Modifier.padding(bottom = 6.dp)
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        genres.take(3).forEach { genre ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(colors.surfaceCard)
+                                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                            ) {
+                                                Text(
+                                                    genre,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.ink
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        0.00f to Color.Transparent,
-                                        0.42f to Color.Transparent,
-                                        0.56f to pageBg.copy(alpha = 0.14f),
-                                        0.68f to pageBg.copy(alpha = 0.38f),
-                                        0.79f to pageBg.copy(alpha = 0.68f),
-                                        0.89f to pageBg.copy(alpha = 0.90f),
-                                        0.96f to pageBg.copy(alpha = 0.98f),
-                                        1.00f to pageBg
-                                    )
+                                .fillMaxWidth()
+                                .height(415.dp)
+                                .background(bannerColor)
+                        ) {
+                            if (heroImageUrl != null) {
+                                SingleAnimatedCover(
+                                    ownerId = "artist_detail_${artistId ?: artistName}",
+                                    imageUrl = heroImageUrl,
+                                    contentDescription = displayName,
+                                    modifier = Modifier.fillMaxSize()
                                 )
-                        )
-                        if (AppSettingsManager.artistLogosEnabled && logoImageUrl != null && !showBio) {
-                            StaticOriginalImage(
-                                imageUrl = logoImageUrl,
-                                contentDescription = displayName,
-                                contentScale = ContentScale.Fit,
+                            }
+                            Box(
                                 modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth(0.75f)
-                                    .height(84.dp)
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0.00f to Color.Transparent,
+                                            0.42f to Color.Transparent,
+                                            0.56f to pageBg.copy(alpha = 0.14f),
+                                            0.68f to pageBg.copy(alpha = 0.38f),
+                                            0.79f to pageBg.copy(alpha = 0.68f),
+                                            0.89f to pageBg.copy(alpha = 0.90f),
+                                            0.96f to pageBg.copy(alpha = 0.98f),
+                                            1.00f to pageBg
+                                        )
+                                    )
                             )
-                        } else {
-                            Text(
-                                text = displayName,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight(900),
-                                color = colors.ink,
-                                modifier = Modifier
-                                    .align(if (showBio) Alignment.BottomStart else Alignment.BottomCenter)
-                                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                            )
+                            if (AppSettingsManager.artistLogosEnabled && logoImageUrl != null && !showBio) {
+                                StaticOriginalImage(
+                                    imageUrl = logoImageUrl,
+                                    contentDescription = displayName,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth(0.75f)
+                                        .height(84.dp)
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = displayName,
+                                    fontSize = 32.sp,
+                                    fontWeight = FontWeight(900),
+                                    color = colors.ink,
+                                    modifier = Modifier
+                                        .align(if (showBio) Alignment.BottomStart else Alignment.BottomCenter)
+                                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -332,61 +599,68 @@ fun ArtistDetailScreen(
                 } else if (showBio) {
 // 2A. ARTIST BIO VIEW
                     item {
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            val origin = detail?.originLocation
-                            val born = detail?.birthDateText
-                            if (!origin.isNullOrEmpty() || !born.isNullOrEmpty()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 14.dp)
-                                ) {
-                                    if (!origin.isNullOrEmpty()) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("From", fontSize = 13.sp, color = colors.softInk)
-                                            Text(
-                                                origin,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = colors.ink
-                                            )
+                        Column(
+                            modifier = Modifier.padding(
+                                horizontal = if (isMainLandscape) 24.dp else 16.dp,
+                                vertical = 8.dp
+                            )
+                        ) {
+                            if (!isMainLandscape) {
+                                val origin = detail?.originLocation
+                                val born = detail?.birthDateText
+                                if (!origin.isNullOrEmpty() || !born.isNullOrEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = 14.dp)
+                                    ) {
+                                        if (!origin.isNullOrEmpty()) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("From", fontSize = 13.sp, color = colors.softInk)
+                                                Text(
+                                                    origin,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.ink
+                                                )
+                                            }
                                         }
-                                    }
-                                    if (!born.isNullOrEmpty()) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("Born", fontSize = 13.sp, color = colors.softInk)
-                                            Text(
-                                                born,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = colors.ink
-                                            )
+                                        if (!born.isNullOrEmpty()) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("Born", fontSize = 13.sp, color = colors.softInk)
+                                                Text(
+                                                    born,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.ink
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            val genres = detail?.genres ?: emptyList()
-                            if (genres.isNotEmpty()) {
-                                Text(
-                                    "Genre",
-                                    fontSize = 13.sp,
-                                    color = colors.softInk,
-                                    modifier = Modifier.padding(bottom = 6.dp)
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    genres.take(3).forEach { genre ->
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(colors.surfaceCard)
-                                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                                        ) {
-                                            Text(
-                                                genre,
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = colors.ink
-                                            )
+                                val genres = detail?.genres ?: emptyList()
+                                if (genres.isNotEmpty()) {
+                                    Text(
+                                        "Genre",
+                                        fontSize = 13.sp,
+                                        color = colors.softInk,
+                                        modifier = Modifier.padding(bottom = 6.dp)
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        genres.take(3).forEach { genre ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(colors.surfaceCard)
+                                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                            ) {
+                                                Text(
+                                                    genre,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.ink
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -398,7 +672,10 @@ fun ArtistDetailScreen(
                                     fontSize = 20.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = colors.ink,
-                                    modifier = Modifier.padding(top = 24.dp, bottom = 8.dp)
+                                    modifier = Modifier.padding(
+                                        top = if (isMainLandscape) 8.dp else 24.dp,
+                                        bottom = 8.dp
+                                    )
                                 )
                                 Text(
                                     text = bioText,
@@ -411,60 +688,60 @@ fun ArtistDetailScreen(
                     }
                 } else {
 // 2B. MAIN ARTIST VIEW
-                    item {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(
-                                28.dp,
-                                Alignment.CenterHorizontally
-                            ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp)
-                        ) {
-                            IconButton(
-                                onClick = { showBio = true },
+                    if (!isMainLandscape) {
+                        item {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(
+                                    28.dp,
+                                    Alignment.CenterHorizontally
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp)
                             ) {
-                                PackableIcon(
-                                    iconKey = "action_info",
-                                    contentDescription = "Artist Info",
-                                    tint = colors.ink,
-                                    fallbackVector = Icons.Outlined.Info,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    if (playableTopSongs.isNotEmpty()) {
-                                        PlayerManager.playTracks(playableTopSongs, 0)
-                                    }
-                                },
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.accent)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = "Play Artist",
-                                    tint = colors.onAccent,
-                                    modifier = Modifier.size(38.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = toggleFavorite,
-                                modifier = Modifier
-                                    .size(44.dp)
-                            ) {
-                                PackableIcon(
-                                    iconKey = if (isFavorite) "rating_star_filled" else "rating_star",
-                                    contentDescription = if (isFavorite) "Unfavourite Artist" else "Favourite Artist",
-                                    tint = colors.ink,
-                                    fallbackVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                IconButton(
+                                    onClick = { showBio = true },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    PackableIcon(
+                                        iconKey = "action_info",
+                                        contentDescription = "Artist Info",
+                                        tint = colors.ink,
+                                        fallbackVector = Icons.Outlined.Info,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (playableTopSongs.isNotEmpty()) {
+                                            PlayerManager.playTracks(playableTopSongs, 0)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .size(72.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = "Play Artist",
+                                        tint = colors.onAccent,
+                                        modifier = Modifier.size(38.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = toggleFavorite,
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    PackableIcon(
+                                        iconKey = if (isFavorite) "rating_star_filled" else "rating_star",
+                                        contentDescription = if (isFavorite) "Unfavourite Artist" else "Favourite Artist",
+                                        tint = colors.ink,
+                                        fallbackVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -900,20 +1177,25 @@ fun ArtistDetailScreen(
                         modifier = Modifier.align(Alignment.Center)
                     )
                 }
+                val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val squareColumns = if (isLandscape) 4 else 2
+                val videoColumns = if (isLandscape) 3 else 2
+                val gridHPad = if (isLandscape) 24.dp else 16.dp
+
                 LazyColumn(
                     contentPadding = PaddingValues(bottom = 170.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     when (section) {
                         "Similar Artists" -> {
-                            items(similarArtists.chunked(2)) { pair ->
+                            items(similarArtists.chunked(squareColumns)) { rowArtists ->
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                                        .padding(horizontal = if (isLandscape) 28.dp else 20.dp, vertical = 10.dp)
                                 ) {
-                                    pair.forEach { simArtist ->
+                                    rowArtists.forEach { simArtist ->
                                         val haptic = LocalHapticFeedback.current
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -956,7 +1238,7 @@ fun ArtistDetailScreen(
                                             )
                                         }
                                     }
-                                    if (pair.size == 1) {
+                                    repeat(squareColumns - rowArtists.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
@@ -964,14 +1246,14 @@ fun ArtistDetailScreen(
                         }
 
                         "Music Videos" -> {
-                            items(musicVideos.chunked(2)) { pair ->
+                            items(musicVideos.chunked(videoColumns)) { rowVideos ->
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .padding(horizontal = gridHPad, vertical = 8.dp)
                                 ) {
-                                    pair.forEach { video ->
+                                    rowVideos.forEach { video ->
                                         val haptic = LocalHapticFeedback.current
                                         Column(
                                             modifier = Modifier
@@ -1061,7 +1343,7 @@ fun ArtistDetailScreen(
                                             )
                                         }
                                     }
-                                    if (pair.size == 1) {
+                                    repeat(videoColumns - rowVideos.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
@@ -1069,14 +1351,14 @@ fun ArtistDetailScreen(
                         }
 
                         "Artist Playlists" -> {
-                            items(artistPlaylists.chunked(2)) { pair ->
+                            items(artistPlaylists.chunked(squareColumns)) { rowPlaylists ->
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .padding(horizontal = gridHPad, vertical = 8.dp)
                                 ) {
-                                    pair.forEach { pl ->
+                                    rowPlaylists.forEach { pl ->
                                         val haptic = LocalHapticFeedback.current
                                         Column(
                                             modifier = Modifier
@@ -1123,7 +1405,7 @@ fun ArtistDetailScreen(
                                             )
                                         }
                                     }
-                                    if (pair.size == 1) {
+                                    repeat(squareColumns - rowPlaylists.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
@@ -1140,14 +1422,14 @@ fun ArtistDetailScreen(
                                 else -> emptyList()
                             }
                             val useReleaseArtist = section == "Appears On"
-                            items(releaseList.chunked(2)) { pair ->
+                            items(releaseList.chunked(squareColumns)) { rowAlbums ->
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .padding(horizontal = gridHPad, vertical = 8.dp)
                                 ) {
-                                    pair.forEach { album ->
+                                    rowAlbums.forEach { album ->
                                         val resolvedArtist =
                                             if (useReleaseArtist) album.artist else displayName
                                         val haptic = LocalHapticFeedback.current
@@ -1229,7 +1511,7 @@ fun ArtistDetailScreen(
                                             )
                                         }
                                     }
-                                    if (pair.size == 1) {
+                                    repeat(squareColumns - rowAlbums.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
@@ -1350,12 +1632,13 @@ fun ArtistTopSongRow(
     title: String,
     albumAndYear: String,
     imageUrl: String? = null,
-    coverColor: Color = AppTheme.colors.surfaceCard,
+    coverColor: Color = Color.Unspecified,
     isExplicit: Boolean = false,
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {}
 ) {
     val colors = AppTheme.colors
+    val coverColor = if (coverColor == Color.Unspecified) colors.surfaceCard else coverColor
     val haptic = LocalHapticFeedback.current
     Column(
         modifier = Modifier
@@ -1446,12 +1729,13 @@ fun ArtistReleaseCard(
     title: String,
     year: String,
     imageUrl: String? = null,
-    coverColor: Color = AppTheme.colors.surfaceCard,
+    coverColor: Color = Color.Unspecified,
     isExplicit: Boolean = false,
     onClick: () -> Unit = {},
     onLongClick: (() -> Unit)? = null
 ) {
     val colors = AppTheme.colors
+    val coverColor = if (coverColor == Color.Unspecified) colors.surfaceCard else coverColor
     val haptic = LocalHapticFeedback.current
     Column(
         modifier = Modifier

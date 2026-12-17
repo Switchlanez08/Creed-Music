@@ -37,8 +37,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
+import android.content.res.Configuration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,6 +54,8 @@ fun AlbumScreen(
     downloadedOnly: Boolean = false
 ) {
     val colors = AppTheme.colors
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val gridColumns = if (isLandscape) 4 else 2
     var searchQuery by remember { mutableStateOf("") }
     var albums by remember { mutableStateOf<List<JellyfinAlbum>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
@@ -207,46 +211,32 @@ fun AlbumScreen(
                     )
                 }
 
-                items(filteredAlbums.chunked(2)) { pair ->
+                items(filteredAlbums.chunked(gridColumns)) { rowAlbums ->
                     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
                     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-                    val firstAlbum = pair[0]
-                    val secondAlbum = pair.getOrNull(1)
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .padding(horizontal = if (isLandscape) 24.dp else 16.dp, vertical = 8.dp)
                     ) {
-                        LibraryAlbumCard(
-                            title = firstAlbum.title,
-                            artist = firstAlbum.artist,
-                            imageUrl = firstAlbum.imageUrl,
-                            isExplicit = firstAlbum.isExplicit,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                focusManager.clearFocus(force = true)
-                                keyboardController?.hide()
-                                onAlbumClick(firstAlbum)
-                            },
-                            onLongClick = { AlbumMenuManager.open(firstAlbum) }
-                        )
-                        if (secondAlbum != null) {
+                        for (album in rowAlbums) {
                             LibraryAlbumCard(
-                                title = secondAlbum.title,
-                                artist = secondAlbum.artist,
-                                imageUrl = secondAlbum.imageUrl,
-                                isExplicit = secondAlbum.isExplicit,
+                                title = album.title,
+                                artist = album.artist,
+                                imageUrl = album.imageUrl,
+                                isExplicit = album.isExplicit,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
                                     focusManager.clearFocus(force = true)
                                     keyboardController?.hide()
-                                    onAlbumClick(secondAlbum)
+                                    onAlbumClick(album)
                                 },
-                                onLongClick = { AlbumMenuManager.open(secondAlbum) }
+                                onLongClick = { AlbumMenuManager.open(album) }
                             )
-                        } else {
+                        }
+                        repeat(gridColumns - rowAlbums.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }

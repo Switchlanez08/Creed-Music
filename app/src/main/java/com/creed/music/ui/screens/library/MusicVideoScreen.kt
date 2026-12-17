@@ -37,7 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import android.content.res.Configuration
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -71,7 +73,9 @@ fun MusicVideoScreen(
         }
     }
 
-    val chunkedVideos = remember(filteredVideos) { filteredVideos.chunked(2) }
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val videoColumns = if (isLandscape) 3 else 2
+    val chunkedVideos = remember(filteredVideos, videoColumns) { filteredVideos.chunked(videoColumns) }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -176,39 +180,27 @@ fun MusicVideoScreen(
 
                 itemsIndexed(
                     items = chunkedVideos,
-                    key = { _, pair -> pair.first().id }
-                ) { rowIndex, pair ->
-                    val firstVideo = pair[0]
-                    val secondVideo = pair.getOrNull(1)
-
+                    key = { _, rowVideos -> rowVideos.first().id }
+                ) { rowIndex, rowVideos ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .padding(horizontal = if (isLandscape) 24.dp else 16.dp, vertical = 8.dp)
                     ) {
-                        LibraryMusicVideoCard(
-                            video = firstVideo,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                focusManager.clearFocus(force = true)
-                                keyboardController?.hide()
-                                playVideosAt(filteredVideos, rowIndex * 2)
-                            },
-                            onLongClick = { MusicVideoMenuManager.open(firstVideo) }
-                        )
-                        if (secondVideo != null) {
+                        rowVideos.forEachIndexed { colIndex, video ->
                             LibraryMusicVideoCard(
-                                video = secondVideo,
+                                video = video,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
                                     focusManager.clearFocus(force = true)
                                     keyboardController?.hide()
-                                    playVideosAt(filteredVideos, rowIndex * 2 + 1)
+                                    playVideosAt(filteredVideos, rowIndex * videoColumns + colIndex)
                                 },
-                                onLongClick = { MusicVideoMenuManager.open(secondVideo) }
+                                onLongClick = { MusicVideoMenuManager.open(video) }
                             )
-                        } else {
+                        }
+                        repeat(videoColumns - rowVideos.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }

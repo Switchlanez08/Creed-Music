@@ -43,7 +43,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import android.content.res.Configuration
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,6 +72,8 @@ fun LibraryHubScreen(
     }
 
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val gridColumns = if (isLandscape) 4 else 2
 
     LazyColumn(
         contentPadding = PaddingValues(top = statusBarHeight, bottom = 170.dp),
@@ -148,36 +152,25 @@ fun LibraryHubScreen(
                 }
             }
         } else {
-            items(recentAlbums.chunked(2), key = { it.first().id }) { pair ->
-                val firstAlbum = pair[0]
-                val secondAlbum = pair.getOrNull(1)
-
+            items(recentAlbums.chunked(gridColumns), key = { it.first().id }) { rowAlbums ->
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(horizontal = if (isLandscape) 24.dp else 16.dp, vertical = 8.dp)
                 ) {
-                    LibraryAlbumCard(
-                        title = firstAlbum.title,
-                        artist = firstAlbum.artist,
-                        imageUrl = firstAlbum.imageUrl,
-                        isExplicit = firstAlbum.isExplicit,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onAlbumClick(firstAlbum) },
-                        onLongClick = { AlbumMenuManager.open(firstAlbum) }
-                    )
-                    if (secondAlbum != null) {
+                    for (album in rowAlbums) {
                         LibraryAlbumCard(
-                            title = secondAlbum.title,
-                            artist = secondAlbum.artist,
-                            imageUrl = secondAlbum.imageUrl,
-                            isExplicit = secondAlbum.isExplicit,
+                            title = album.title,
+                            artist = album.artist,
+                            imageUrl = album.imageUrl,
+                            isExplicit = album.isExplicit,
                             modifier = Modifier.weight(1f),
-                            onClick = { onAlbumClick(secondAlbum) },
-                            onLongClick = { AlbumMenuManager.open(secondAlbum) }
+                            onClick = { onAlbumClick(album) },
+                            onLongClick = { AlbumMenuManager.open(album) }
                         )
-                    } else {
+                    }
+                    repeat(gridColumns - rowAlbums.size) {
                         Spacer(modifier = Modifier.weight(1f))
                     }
                 }
@@ -237,13 +230,14 @@ fun LibraryAlbumCard(
     title: String,
     artist: String,
     modifier: Modifier = Modifier,
-    coverColor: Color = AppTheme.colors.surfaceCard,
+    coverColor: Color = Color.Unspecified,
     imageUrl: String? = null,
     isExplicit: Boolean = false,
     onClick: () -> Unit = {},
     onLongClick: (() -> Unit)? = null
 ) {
     val colors = AppTheme.colors
+    val actualCoverColor = if (coverColor == Color.Unspecified) colors.surfaceCard else coverColor
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Column(
         modifier = modifier
@@ -262,7 +256,7 @@ fun LibraryAlbumCard(
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(10.dp))
-                .background(coverColor)
+                .background(actualCoverColor)
         ) {
             if (imageUrl != null) {
                 StaticOriginalImage(

@@ -47,7 +47,9 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import android.content.res.Configuration
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -385,39 +387,31 @@ fun SearchScreen(
 
 // CONTENT BODY
         if (!isSearchActive && selectedGenre == null) {
-// 2-COLUMN GENRE CARDS GRID
+            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val genreColumns = if (isLandscape) 3 else 2
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 170.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(genres.chunked(2)) { pair ->
-                    val first = pair.first()
-                    val firstIndex = genres.indexOf(first)
-                    val firstColor = GenreCardPalette[firstIndex % GenreCardPalette.size]
+                items(genres.chunked(genreColumns)) { rowGenres ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .padding(horizontal = if (isLandscape) 24.dp else 16.dp, vertical = 6.dp)
                     ) {
-                        GenreCategoryCard(
-                            title = first.name,
-                            imageUrl = first.imageUrl,
-                            tintColor = firstColor,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onGenreClick(first.name) }
-                        )
-                        val second = pair.getOrNull(1)
-                        if (second != null) {
-                            val secondColor = GenreCardPalette[(firstIndex + 1) % GenreCardPalette.size]
+                        rowGenres.forEach { genre ->
+                            val genreIdx = genres.indexOf(genre)
+                            val cardColor = GenreCardPalette[genreIdx.coerceAtLeast(0) % GenreCardPalette.size]
                             GenreCategoryCard(
-                                title = second.name,
-                                imageUrl = second.imageUrl,
-                                tintColor = secondColor,
+                                title = genre.name,
+                                imageUrl = genre.imageUrl,
+                                tintColor = cardColor,
                                 modifier = Modifier.weight(1f),
-                                onClick = { onGenreClick(second.name) }
+                                onClick = { onGenreClick(genre.name) }
                             )
-                        } else {
+                        }
+                        repeat(genreColumns - rowGenres.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }

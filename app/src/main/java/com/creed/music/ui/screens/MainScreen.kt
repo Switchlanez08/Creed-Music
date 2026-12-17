@@ -47,7 +47,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import android.content.res.Configuration
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -199,40 +201,33 @@ fun MainScreen() {
                     com.creed.music.ui.theme.LocalAppColors provides resolvedBarColors
                 ) {
                     val barColors = AppTheme.colors
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                    ) {
-                        CompactNowPlayingBar(
-                            onBarClick = { showNowPlaying = true }
-                        )
-                        Box(
+                    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+                    if (isLandscape) {
+                        val primaryTabs = visibleNavTabs.filter { it != com.creed.music.MainNavTab.SEARCH }
+                        val hasSearchTab = visibleNavTabs.any { it == com.creed.music.MainNavTab.SEARCH }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center
+                                .navigationBarsPadding()
+                                .padding(horizontal = 24.dp, vertical = 10.dp)
                         ) {
+                            // Left: Compact icon-only Nav Pill
                             Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(64.dp)
-                                    .shadow(elevation = 12.dp, shape = CircleShape)
+                                    .height(52.dp)
+                                    .shadow(elevation = 10.dp, shape = CircleShape)
                                     .clip(CircleShape)
                                     .background(barColors.floatingBar)
-                                    .border(
-                                        width = 1.dp,
-                                        color = barColors.border,
-                                        shape = CircleShape
-                                    )
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {},
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .border(1.dp, barColors.border, CircleShape)
+                                    .padding(horizontal = 6.dp)
                             ) {
-                                visibleNavTabs.forEach { tab ->
+                                primaryTabs.forEach { tab ->
                                     val fallbackVector = when (tab) {
                                         com.creed.music.MainNavTab.HOME -> Icons.Filled.Home
                                         com.creed.music.MainNavTab.NEW -> Icons.Filled.Explore
@@ -240,19 +235,121 @@ fun MainScreen() {
                                         com.creed.music.MainNavTab.LIBRARY -> Icons.Filled.Album
                                         com.creed.music.MainNavTab.SEARCH -> Icons.Filled.Search
                                     }
-                                    FloatingNavTab(
-                                        iconKey = tab.iconKey,
-                                        fallbackVector = fallbackVector,
-                                        label = tab.label,
-                                        selected = selectedTab == tab.index,
-                                        onClick = {
-                                            selectedTab = tab.index
-                                            if (tab == com.creed.music.MainNavTab.LIBRARY) {
-                                                libraryPage = "hub"
+                                    val isSelected = selectedTab == tab.index
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                selectedTab = tab.index
+                                                if (tab == com.creed.music.MainNavTab.LIBRARY) {
+                                                    libraryPage = "hub"
+                                                }
+                                                detailStack.clear()
                                             }
+                                    ) {
+                                        com.creed.music.PackableIcon(
+                                            iconKey = tab.iconKey,
+                                            contentDescription = tab.label,
+                                            tint = if (isSelected) barColors.ink else barColors.faintInk,
+                                            fallbackVector = fallbackVector,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Center: Single-line Mini Player Pill
+                            CompactNowPlayingBar(
+                                onBarClick = { showNowPlaying = true },
+                                modifier = Modifier.weight(1f),
+                                horizontalMargin = 0.dp,
+                                barHeight = 52.dp
+                            )
+
+                            // Right: Dedicated Circular Search Button
+                            if (hasSearchTab) {
+                                val isSearchSelected = selectedTab == com.creed.music.MainNavTab.SEARCH.index
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .shadow(elevation = 10.dp, shape = CircleShape)
+                                        .clip(CircleShape)
+                                        .background(barColors.floatingBar)
+                                        .border(1.dp, barColors.border, CircleShape)
+                                        .clickable {
+                                            selectedTab = com.creed.music.MainNavTab.SEARCH.index
                                             detailStack.clear()
                                         }
+                                ) {
+                                    com.creed.music.PackableIcon(
+                                        iconKey = com.creed.music.MainNavTab.SEARCH.iconKey,
+                                        contentDescription = "Search",
+                                        tint = if (isSearchSelected) barColors.ink else barColors.faintInk,
+                                        fallbackVector = Icons.Filled.Search,
+                                        modifier = Modifier.size(24.dp)
                                     )
+                                }
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                        ) {
+                            CompactNowPlayingBar(
+                                onBarClick = { showNowPlaying = true }
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(64.dp)
+                                        .shadow(elevation = 12.dp, shape = CircleShape)
+                                        .clip(CircleShape)
+                                        .background(barColors.floatingBar)
+                                        .border(
+                                            width = 1.dp,
+                                            color = barColors.border,
+                                            shape = CircleShape
+                                        )
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {},
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    visibleNavTabs.forEach { tab ->
+                                        val fallbackVector = when (tab) {
+                                            com.creed.music.MainNavTab.HOME -> Icons.Filled.Home
+                                            com.creed.music.MainNavTab.NEW -> Icons.Filled.Explore
+                                            com.creed.music.MainNavTab.RADIO -> Icons.Filled.Radio
+                                            com.creed.music.MainNavTab.LIBRARY -> Icons.Filled.Album
+                                            com.creed.music.MainNavTab.SEARCH -> Icons.Filled.Search
+                                        }
+                                        FloatingNavTab(
+                                            iconKey = tab.iconKey,
+                                            fallbackVector = fallbackVector,
+                                            label = tab.label,
+                                            selected = selectedTab == tab.index,
+                                            onClick = {
+                                                selectedTab = tab.index
+                                                if (tab == com.creed.music.MainNavTab.LIBRARY) {
+                                                    libraryPage = "hub"
+                                                }
+                                                detailStack.clear()
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -782,7 +879,10 @@ fun FloatingNavTab(
 }
 @Composable
 fun CompactNowPlayingBar(
-    onBarClick: () -> Unit = {}
+    onBarClick: () -> Unit = {},
+    modifier: Modifier = Modifier,
+    horizontalMargin: androidx.compose.ui.unit.Dp = 20.dp,
+    barHeight: androidx.compose.ui.unit.Dp = 56.dp
 ) {
     val colors = AppTheme.colors
     val track = com.creed.music.PlayerManager.currentTrack
@@ -798,11 +898,11 @@ fun CompactNowPlayingBar(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = horizontalMargin)
             .offset { IntOffset(dragOffsetX.value.roundToInt(), 0) }
-            .height(56.dp)
+            .height(barHeight)
             .shadow(elevation = 10.dp, shape = CircleShape)
             .clip(CircleShape)
             .background(colors.floatingBar)

@@ -34,8 +34,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import android.content.res.Configuration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -52,6 +54,8 @@ fun DownloadedScreen(
     onAlbumClick: (JellyfinAlbum) -> Unit = {}
 ) {
     val colors = AppTheme.colors
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val gridColumns = if (isLandscape) 4 else 2
     var allSongs by remember { mutableStateOf<List<PlayingTrack>>(emptyList()) }
     var allAlbums by remember { mutableStateOf<List<JellyfinAlbum>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
@@ -185,36 +189,26 @@ fun DownloadedScreen(
                 }
             } else {
                 items(
-                    items = downloadedAlbums.chunked(2),
-                    key = { pair -> "dl_album_${pair.first().id}" }
-                ) { pair ->
-                    val firstAlbum = pair.first()
-                    val secondAlbum = pair.getOrNull(1)
-
+                    items = downloadedAlbums.chunked(gridColumns),
+                    key = { rowAlbums -> "dl_album_${rowAlbums.first().id}" }
+                ) { rowAlbums ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .padding(horizontal = if (isLandscape) 24.dp else 16.dp, vertical = 8.dp)
                     ) {
-                        LibraryAlbumCard(
-                            title = firstAlbum.title,
-                            artist = firstAlbum.artist,
-                            imageUrl = firstAlbum.imageUrl,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onAlbumClick(firstAlbum) },
-                            onLongClick = { AlbumMenuManager.open(firstAlbum) }
-                        )
-                        if (secondAlbum != null) {
+                        for (album in rowAlbums) {
                             LibraryAlbumCard(
-                                title = secondAlbum.title,
-                                artist = secondAlbum.artist,
-                                imageUrl = secondAlbum.imageUrl,
+                                title = album.title,
+                                artist = album.artist,
+                                imageUrl = album.imageUrl,
                                 modifier = Modifier.weight(1f),
-                                onClick = { onAlbumClick(secondAlbum) },
-                                onLongClick = { AlbumMenuManager.open(secondAlbum) }
+                                onClick = { onAlbumClick(album) },
+                                onLongClick = { AlbumMenuManager.open(album) }
                             )
-                        } else {
+                        }
+                        repeat(gridColumns - rowAlbums.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }

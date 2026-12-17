@@ -30,7 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import android.content.res.Configuration
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,17 +91,24 @@ fun RadioScreen() {
                 )
             }
         } else {
+            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val gridColumns = if (isLandscape) 4 else 2
             LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 170.dp),
+                contentPadding = PaddingValues(
+                    start = if (isLandscape) 24.dp else 16.dp,
+                    end = if (isLandscape) 24.dp else 16.dp,
+                    top = 6.dp,
+                    bottom = 170.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(stations.chunked(2)) { pair ->
+                items(stations.chunked(gridColumns)) { rowStations ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        pair.forEach { station ->
+                        rowStations.forEach { station ->
                             val index = stations.indexOf(station)
                             RadioGridCard(
                                 station = station,
@@ -109,7 +118,7 @@ fun RadioScreen() {
                                 }
                             )
                         }
-                        if (pair.size == 1) {
+                        repeat(gridColumns - rowStations.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }

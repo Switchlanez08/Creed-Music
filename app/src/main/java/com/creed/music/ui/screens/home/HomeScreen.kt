@@ -15,7 +15,10 @@ import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -917,18 +920,20 @@ fun HomeScreen(
                     )
                 }
 
+                val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val gridColumns = if (isLandscape) 4 else 2
                 LazyColumn(
                     contentPadding = PaddingValues(bottom = 170.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(activeGridAlbums.chunked(2)) { pair ->
+                    items(activeGridAlbums.chunked(gridColumns)) { rowAlbums ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .padding(horizontal = if (isLandscape) 24.dp else 16.dp, vertical = 8.dp)
                         ) {
-                            pair.forEach { album ->
+                            rowAlbums.forEach { album ->
                                 Box(modifier = Modifier.weight(1f)) {
                                     HomeSquareAlbumCard(
                                         album = album,
@@ -937,7 +942,7 @@ fun HomeScreen(
                                     )
                                 }
                             }
-                            if (pair.size == 1) {
+                            repeat(gridColumns - rowAlbums.size) {
                                 Spacer(modifier = Modifier.weight(1f))
                             }
                         }

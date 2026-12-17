@@ -176,6 +176,7 @@ object AppSettingsManager {
     private const val KEY_RADIO_TAB_MANUALLY_SET = "interface_radio_tab_manually_set"
     private const val KEY_HAS_RADIO_STATIONS = "interface_has_radio_stations"
     private const val KEY_HIDE_BACK_AND_EDIT_BUTTONS = "interface_hide_back_and_edit_buttons"
+    private const val KEY_DISABLE_LANDSCAPE_MODE = "interface_disable_landscape_mode"
 
     var themeMode by mutableStateOf(ThemeMode.SYSTEM)
         private set
@@ -202,6 +203,8 @@ object AppSettingsManager {
     var hasRadioStations by mutableStateOf(false)
         private set
     var hideBackAndEditButtons by mutableStateOf(false)
+        private set
+    var disableLandscapeMode by mutableStateOf(false)
         private set
 
     fun isNavTabVisible(tab: MainNavTab): Boolean {
@@ -277,6 +280,7 @@ object AppSettingsManager {
         radioTabManuallyConfigured = prefs.getBoolean(KEY_RADIO_TAB_MANUALLY_SET, false)
         hasRadioStations = prefs.getBoolean(KEY_HAS_RADIO_STATIONS, false)
         hideBackAndEditButtons = prefs.getBoolean(KEY_HIDE_BACK_AND_EDIT_BUTTONS, false)
+        disableLandscapeMode = prefs.getBoolean(KEY_DISABLE_LANDSCAPE_MODE, false)
 
         mobileDataDownloadsEnabled = prefs.getBoolean(KEY_MOBILE_DATA_DOWNLOADS, true)
 
@@ -412,6 +416,12 @@ object AppSettingsManager {
         hideBackAndEditButtons = hide
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit { putBoolean(KEY_HIDE_BACK_AND_EDIT_BUTTONS, hide) }
+    }
+
+    fun updateDisableLandscapeMode(context: Context, disabled: Boolean) {
+        disableLandscapeMode = disabled
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putBoolean(KEY_DISABLE_LANDSCAPE_MODE, disabled) }
     }
     fun setNavTabVisible(context: Context, tab: MainNavTab, visible: Boolean) {
         if (!tab.canHide) return
@@ -3089,6 +3099,15 @@ private fun InterfaceSubScreen(onBackClick: () -> Unit) {
                         checked = AppSettingsManager.hideBackAndEditButtons,
                         onCheckedChange = {
                             AppSettingsManager.updateHideBackAndEditButtons(context, it)
+                        }
+                    )
+                    SettingsRowDivider()
+                    SettingsToggleRow(
+                        title = "Disable Landscape Mode",
+                        subtitle = "Lock the app interface to portrait orientation.",
+                        checked = AppSettingsManager.disableLandscapeMode,
+                        onCheckedChange = {
+                            AppSettingsManager.updateDisableLandscapeMode(context, it)
                         }
                     )
                 }

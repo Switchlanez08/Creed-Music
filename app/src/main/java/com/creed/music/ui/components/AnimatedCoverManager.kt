@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.ColorFilter
@@ -280,6 +281,7 @@ fun StaticOriginalImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
     colorFilter: ColorFilter? = null,
     maxSizePx: Int = 1000
 ) {
@@ -312,6 +314,7 @@ fun StaticOriginalImage(
             model = request,
             contentDescription = contentDescription,
             contentScale = contentScale,
+            alignment = alignment,
             colorFilter = colorFilter,
             modifier = modifier
         )

@@ -1,6 +1,7 @@
 package com.creed.music
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -72,6 +73,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -92,7 +94,7 @@ fun AlbumDetailScreen(
     albumTitle: String = "GNX",
     artistName: String = "Kendrick Lamar",
     imageUrl: String? = null,
-    coverColor: Color = AppTheme.colors.surfaceCard,
+    coverColor: Color = Color.Unspecified,
     downloadedOnly: Boolean = false,
     onBackClick: () -> Unit = {},
     onArtistClick: (artistName: String, artistId: UUID?) -> Unit = { _, _ -> },
@@ -100,6 +102,7 @@ fun AlbumDetailScreen(
 ) {
     var detail by remember { mutableStateOf<JellyfinAlbumDetail?>(null) }
     val colors = rememberDetailAdaptiveColors(detail?.imageUrl ?: imageUrl)
+    val coverColor = if (coverColor == Color.Unspecified) colors.surfaceCard else coverColor
     var isLoading by remember { mutableStateOf(albumId != null) }
     var showFullNotesSheet by remember { mutableStateOf(false) }
     var showAlbumMenu by remember { mutableStateOf(false) }
@@ -398,259 +401,499 @@ fun AlbumDetailScreen(
                 .background(colors.background)
         ) {
             val hideBackButton = AppSettingsManager.hideBackAndEditButtons
+            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
             LazyColumn(
                 contentPadding = PaddingValues(top = statusBarHeight, bottom = 170.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 item {
-                    Spacer(modifier = Modifier.height(if (hideBackButton) 16.dp else 62.dp))
+                    Spacer(modifier = Modifier.height(if (hideBackButton) 16.dp else if (isLandscape) 48.dp else 62.dp))
                 }
-// 2. Centered Cover, Title, Clickable Artist & Lossless Metadata
-                item {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(300.dp)
-                                .shadow(elevation = 16.dp, shape = RoundedCornerShape(14.dp))
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(coverColor)
-                                .combinedClickable(
-                                    onClick = {},
-                                    onLongClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        AlbumMenuManager.open(
-                                            AlbumMenuTarget(
-                                                id = detail?.id ?: albumId,
-                                                title = displayTitle,
-                                                artist = displayArtist,
-                                                imageUrl = displayImageUrl,
-                                                coverColor = coverColor,
-                                                genre = displayGenreAndYear.substringBefore(" · "),
-                                                isExplicit = detail?.isExplicit == true,
-                                                isFavorite = isFavorite,
-                                                onFavoriteChanged = { isFavorite = it }
-                                            )
+                if (isLandscape) {
+                    item(key = "album_landscape_hero") {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 64.dp, end = 32.dp, bottom = 20.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(185.dp)
+                                        .shadow(elevation = 16.dp, shape = RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(coverColor)
+                                        .combinedClickable(
+                                            onClick = {},
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                AlbumMenuManager.open(
+                                                    AlbumMenuTarget(
+                                                        id = detail?.id ?: albumId,
+                                                        title = displayTitle,
+                                                        artist = displayArtist,
+                                                        imageUrl = displayImageUrl,
+                                                        coverColor = coverColor,
+                                                        genre = displayGenreAndYear.substringBefore(" · "),
+                                                        isExplicit = detail?.isExplicit == true,
+                                                        isFavorite = isFavorite,
+                                                        onFavoriteChanged = { isFavorite = it }
+                                                    )
+                                                )
+                                            }
+                                        )
+                                ) {
+                                    if (displayImageUrl != null) {
+                                        SingleAnimatedCover(
+                                            ownerId = "album_detail_${albumId ?: albumTitle}",
+                                            imageUrl = displayImageUrl,
+                                            contentDescription = displayTitle,
+                                            modifier = Modifier.fillMaxSize()
                                         )
                                     }
-                                )
-                        ) {
-                            if (displayImageUrl != null) {
-                                SingleAnimatedCover(
-                                    ownerId = "album_detail_${albumId ?: albumTitle}",
-                                    imageUrl = displayImageUrl,
-                                    contentDescription = displayTitle,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 18.dp)
-                        ) {
-                            Text(
-                                text = displayTitle,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight(800),
-                                color = colors.ink,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (detail?.isExplicit == true) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .padding(start = 6.dp)
-                                        .size(15.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(colors.ink)
-                                ) {
-                                    Text(
-                                        text = "E",
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.background
-                                    )
                                 }
-                            }
-                        }
-// Clickable Artist Name -> Navigates to ArtistDetailScreen
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onArtistClick(displayArtist, displayArtistId) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = displayArtist,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight(700),
-                                color = colors.ink
-                            )
-                        }
-// Single Genre · Year · Lossless / High Quality Row
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(top = 2.dp)
-                        ) {
-                            Text(
-                                text = displayGenreAndYear,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight(700),
-                                color = colors.softInk
-                            )
-                            val rawQualityText = detail?.losslessLabel
-                            if (rawQualityText != null) {
-                                val badgeKey = when {
-                                    rawQualityText == "Dolby Atmos" -> "spatial_audio"
-                                    rawQualityText.startsWith("Hi-Res") -> "hires_lossless"
-                                    displayLossless -> "lossless"
-                                    else -> null
-                                }
-                                val shownQualityText = if (badgeKey != null) {
-                                    CustomIconPackManager.getLabel(
-                                        badgeKey,
-                                        if (badgeKey == "spatial_audio") "Spatial Audio" else rawQualityText
-                                    )
-                                } else rawQualityText
 
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(top = 4.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = displayTitle,
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight(800),
+                                            color = colors.ink,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (detail?.isExplicit == true) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .padding(start = 6.dp)
+                                                    .size(15.dp)
+                                                    .clip(RoundedCornerShape(3.dp))
+                                                    .background(colors.ink)
+                                            ) {
+                                                Text(
+                                                    text = "E",
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = colors.background
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Text(
+                                        text = displayArtist,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight(600),
+                                        color = colors.ink,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { onArtistClick(displayArtist, displayArtistId) }
+                                            .padding(vertical = 2.dp)
+                                    )
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = displayGenreAndYear,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight(700),
+                                            color = colors.softInk
+                                        )
+                                        val rawQualityText = detail?.losslessLabel
+                                        if (rawQualityText != null) {
+                                            val badgeKey = when {
+                                                rawQualityText == "Dolby Atmos" -> "spatial_audio"
+                                                rawQualityText.startsWith("Hi-Res") -> "hires_lossless"
+                                                displayLossless -> "lossless"
+                                                else -> null
+                                            }
+                                            val shownQualityText = if (badgeKey != null) {
+                                                CustomIconPackManager.getLabel(
+                                                    badgeKey,
+                                                    if (badgeKey == "spatial_audio") "Spatial Audio" else rawQualityText
+                                                )
+                                            } else rawQualityText
+
+                                            Text(
+                                                text = " · ",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight(700),
+                                                color = colors.softInk
+                                            )
+                                            if (badgeKey != null) {
+                                                PackableIcon(
+                                                    iconKey = badgeKey,
+                                                    contentDescription = shownQualityText,
+                                                    tint = colors.softInk,
+                                                    fallbackVector = if (badgeKey == "spatial_audio") Icons.Filled.SurroundSound else Icons.Filled.GraphicEq,
+                                                    modifier = Modifier
+                                                        .padding(end = 4.dp)
+                                                        .size(16.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = shownQualityText,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight(700),
+                                                color = colors.softInk
+                                            )
+                                        }
+                                    }
+
+                                    if (displayDescription.isNotEmpty()) {
+                                        Row(
+                                            verticalAlignment = Alignment.Bottom,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { showFullNotesSheet = true }
+                                                .padding(top = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = displayDescription,
+                                                fontSize = 13.sp,
+                                                lineHeight = 18.sp,
+                                                color = colors.softInk,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = "MORE",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = colors.ink,
+                                                modifier = Modifier.padding(start = 6.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.padding(top = 14.dp)
+                                    ) {
+                                        IconButton(
+                                            onClick = {
+                                                if (playableTracks.isNotEmpty()) PlayerManager.playTracks(
+                                                    playableTracks.shuffled(),
+                                                    0
+                                                )
+                                            },
+                                            modifier = Modifier.size(44.dp)
+                                        ) {
+                                            PackableIcon(
+                                                iconKey = "action_shuffle",
+                                                contentDescription = "Shuffle",
+                                                tint = colors.ink,
+                                                fallbackVector = Icons.Filled.Shuffle,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                        Button(
+                                            onClick = {
+                                                if (playableTracks.isNotEmpty()) PlayerManager.playTracks(
+                                                    playableTracks,
+                                                    0
+                                                )
+                                            },
+                                            shape = CircleShape,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = colors.accent,
+                                                contentColor = colors.onAccent
+                                            ),
+                                            modifier = Modifier
+                                                .width(156.dp)
+                                                .height(44.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.PlayArrow,
+                                                contentDescription = "Play",
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = "Play",
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight(700),
+                                                modifier = Modifier.padding(start = 6.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = toggleFavorite,
+                                            modifier = Modifier.size(44.dp)
+                                        ) {
+                                            PackableIcon(
+                                                iconKey = if (isFavorite) "rating_star_filled" else "rating_star",
+                                                contentDescription = if (isFavorite) "Unfavorite Album" else "Favorite Album",
+                                                tint = colors.ink,
+                                                fallbackVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = colors.divider, thickness = 0.8.dp)
+                        }
+                    }
+                } else {
+// 2. Centered Cover, Title, Clickable Artist & Lossless Metadata
+                    item {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(300.dp)
+                                    .shadow(elevation = 16.dp, shape = RoundedCornerShape(14.dp))
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(coverColor)
+                                    .combinedClickable(
+                                        onClick = {},
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            AlbumMenuManager.open(
+                                                AlbumMenuTarget(
+                                                    id = detail?.id ?: albumId,
+                                                    title = displayTitle,
+                                                    artist = displayArtist,
+                                                    imageUrl = displayImageUrl,
+                                                    coverColor = coverColor,
+                                                    genre = displayGenreAndYear.substringBefore(" · "),
+                                                    isExplicit = detail?.isExplicit == true,
+                                                    isFavorite = isFavorite,
+                                                    onFavoriteChanged = { isFavorite = it }
+                                                )
+                                            )
+                                        }
+                                    )
+                            ) {
+                                if (displayImageUrl != null) {
+                                    SingleAnimatedCover(
+                                        ownerId = "album_detail_${albumId ?: albumTitle}",
+                                        imageUrl = displayImageUrl,
+                                        contentDescription = displayTitle,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 18.dp)
+                            ) {
                                 Text(
-                                    text = " · ",
+                                    text = displayTitle,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight(800),
+                                    color = colors.ink,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (detail?.isExplicit == true) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .padding(start = 6.dp)
+                                            .size(15.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(colors.ink)
+                                    ) {
+                                        Text(
+                                            text = "E",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.background
+                                        )
+                                    }
+                                }
+                            }
+// Clickable Artist Name -> Navigates to ArtistDetailScreen
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onArtistClick(displayArtist, displayArtistId) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = displayArtist,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight(700),
+                                    color = colors.ink
+                                )
+                            }
+// Single Genre · Year · Lossless / High Quality Row
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 2.dp)
+                            ) {
+                                Text(
+                                    text = displayGenreAndYear,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight(700),
                                     color = colors.softInk
                                 )
-                                if (badgeKey != null) {
-                                    PackableIcon(
-                                        iconKey = badgeKey,
-                                        contentDescription = shownQualityText,
-                                        tint = colors.softInk,
-                                        fallbackVector = if (badgeKey == "spatial_audio") Icons.Filled.SurroundSound else Icons.Filled.GraphicEq,
-                                        modifier = Modifier
-                                            .padding(end = 4.dp)
-                                            .size(16.dp)
+                                val rawQualityText = detail?.losslessLabel
+                                if (rawQualityText != null) {
+                                    val badgeKey = when {
+                                        rawQualityText == "Dolby Atmos" -> "spatial_audio"
+                                        rawQualityText.startsWith("Hi-Res") -> "hires_lossless"
+                                        displayLossless -> "lossless"
+                                        else -> null
+                                    }
+                                    val shownQualityText = if (badgeKey != null) {
+                                        CustomIconPackManager.getLabel(
+                                            badgeKey,
+                                            if (badgeKey == "spatial_audio") "Spatial Audio" else rawQualityText
+                                        )
+                                    } else rawQualityText
+
+                                    Text(
+                                        text = " · ",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight(700),
+                                        color = colors.softInk
+                                    )
+                                    if (badgeKey != null) {
+                                        PackableIcon(
+                                            iconKey = badgeKey,
+                                            contentDescription = shownQualityText,
+                                            tint = colors.softInk,
+                                            fallbackVector = if (badgeKey == "spatial_audio") Icons.Filled.SurroundSound else Icons.Filled.GraphicEq,
+                                            modifier = Modifier
+                                                .padding(end = 4.dp)
+                                                .size(16.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = shownQualityText,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight(700),
+                                        color = colors.softInk
                                     )
                                 }
+                            }
+                        }
+                    }
+// 3. [Shuffle] [Play] [Star] Action Row
+                    item {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 70.dp, vertical = 18.dp)
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    if (playableTracks.isNotEmpty()) PlayerManager.playTracks(
+                                        playableTracks.shuffled(),
+                                        0
+                                    )
+                                },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                PackableIcon(
+                                    iconKey = "action_shuffle",
+                                    contentDescription = "Shuffle",
+                                    tint = colors.ink,
+                                    fallbackVector = Icons.Filled.Shuffle,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    if (playableTracks.isNotEmpty()) PlayerManager.playTracks(
+                                        playableTracks,
+                                        0
+                                    )
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.accent,
+                                    contentColor = colors.onAccent
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .width(5.dp)
+                                    .height(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = "Play",
+                                    modifier = Modifier.size(20.dp)
+                                )
                                 Text(
-                                    text = shownQualityText,
-                                    fontSize = 13.sp,
+                                    text = "Play",
+                                    fontSize = 16.sp,
                                     fontWeight = FontWeight(700),
-                                    color = colors.softInk
+                                    modifier = Modifier.padding(start = 6.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = toggleFavorite,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                            ) {
+                                PackableIcon(
+                                    iconKey = if (isFavorite) "rating_star_filled" else "rating_star",
+                                    contentDescription = if (isFavorite) "Unfavorite Album" else "Favorite Album",
+                                    tint = colors.ink,
+                                    fallbackVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
                     }
-                }
-// 3. [Shuffle] [Play] [Star] Action Row
-                item {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 70.dp, vertical = 18.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                if (playableTracks.isNotEmpty()) PlayerManager.playTracks(
-                                    playableTracks.shuffled(),
-                                    0
-                                )
-                            },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            PackableIcon(
-                                iconKey = "action_shuffle",
-                                contentDescription = "Shuffle",
-                                tint = colors.ink,
-                                fallbackVector = Icons.Filled.Shuffle,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Button(
-                            onClick = {
-                                if (playableTracks.isNotEmpty()) PlayerManager.playTracks(
-                                    playableTracks,
-                                    0
-                                )
-                            },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.accent,
-                                contentColor = colors.onAccent
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .width(5.dp)
-                                .height(48.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.PlayArrow,
-                                contentDescription = "Play",
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "Play",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight(700),
-                                modifier = Modifier.padding(start = 6.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = toggleFavorite,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                        ) {
-                            PackableIcon(
-                                iconKey = if (isFavorite) "rating_star_filled" else "rating_star",
-                                contentDescription = if (isFavorite) "Unfavorite Album" else "Favorite Album",
-                                tint = colors.ink,
-                                fallbackVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
 // 4. 2-Line Description With Trailing "MORE" + Divider
-                item {
-                    if (displayDescription.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.Bottom,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showFullNotesSheet = true }
-                                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
-                        ) {
-                            Text(
-                                text = displayDescription,
-                                fontSize = 13.5.sp,
-                                lineHeight = 19.sp,
-                                color = colors.softInk,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "MORE",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.ink,
-                                modifier = Modifier.padding(start = 6.dp)
-                            )
+                    item {
+                        if (displayDescription.isNotEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.Bottom,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showFullNotesSheet = true }
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                            ) {
+                                Text(
+                                    text = displayDescription,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 19.sp,
+                                    color = colors.softInk,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "MORE",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.ink,
+                                    modifier = Modifier.padding(start = 6.dp)
+                                )
+                            }
                         }
+                        HorizontalDivider(color = colors.divider, thickness = 0.8.dp)
                     }
-                    HorizontalDivider(color = colors.divider, thickness = 0.8.dp)
                 }
 // 5. Real Jellyfin Tracklist (with Multi-Disc Headers + Album Footer)
                 if (isLoading) {
@@ -1005,18 +1248,19 @@ fun AlbumDetailScreen(
                                 .padding(horizontal = if (hideBackButton) 12.dp else 44.dp)
                         )
                     }
+                    val gridColumns = if (isLandscape) 4 else 2
                     LazyColumn(
                         contentPadding = PaddingValues(bottom = 170.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(moreAlbumsList.chunked(2)) { pair ->
+                        items(moreAlbumsList.chunked(gridColumns)) { rowAlbums ->
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .padding(horizontal = if (isLandscape) 24.dp else 16.dp, vertical = 8.dp)
                             ) {
-                                pair.forEach { otherAlbum ->
+                                rowAlbums.forEach { otherAlbum ->
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
@@ -1087,7 +1331,9 @@ fun AlbumDetailScreen(
                                         )
                                     }
                                 }
-                                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                repeat(gridColumns - rowAlbums.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
                         }
                     }

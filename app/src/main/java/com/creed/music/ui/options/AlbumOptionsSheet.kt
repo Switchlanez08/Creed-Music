@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.AddToQueue
@@ -415,9 +416,11 @@ private fun GlobalAlbumMenuItem(
     icon: ImageVector? = null,
     iconKey: String? = null,
     label: String,
-    iconTint: Color = AppTheme.colors.ink,
+    iconTint: Color = Color.Unspecified,
     onClick: () -> Unit
 ) {
+    val colors = AppTheme.colors
+    val actualIconTint = if (iconTint == Color.Unspecified) colors.ink else iconTint
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -429,15 +432,15 @@ private fun GlobalAlbumMenuItem(
             PackableIcon(
                 iconKey = iconKey,
                 contentDescription = label,
-                tint = iconTint,
-                fallbackVector = icon,
+                tint = actualIconTint,
+                fallbackVector = icon ?: Icons.Filled.Album,
                 modifier = Modifier.size(23.dp)
             )
         } else if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = iconTint,
+                tint = actualIconTint,
                 modifier = Modifier.size(23.dp)
             )
         }

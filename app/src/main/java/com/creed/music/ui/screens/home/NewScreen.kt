@@ -45,7 +45,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import android.content.res.Configuration
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -362,6 +364,11 @@ fun NewScreen(
                         modifier = Modifier.align(Alignment.Center)
                     )
                 }
+                val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val squareColumns = if (isLandscape) 4 else 2
+                val videoColumns = if (isLandscape) 3 else 2
+                val gridHPad = if (isLandscape) 24.dp else 16.dp
+
                 LazyColumn(
                     contentPadding = PaddingValues(bottom = 170.dp),
                     modifier = Modifier.fillMaxSize()
@@ -373,7 +380,7 @@ fun NewScreen(
                                 key = { "all_new_song_${content.bestNewSongs[it].id}_$it" }
                             ) { index ->
                                 val song = content.bestNewSongs[index]
-                                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                Box(modifier = Modifier.padding(horizontal = gridHPad)) {
                                     NewTabSongRow(
                                         track = song,
                                         showDivider = index < content.bestNewSongs.lastIndex,
@@ -385,14 +392,14 @@ fun NewScreen(
                             }
                         }
                         "New This Week" -> {
-                            items(content.newThisWeek.chunked(2)) { pair ->
+                            items(content.newThisWeek.chunked(squareColumns)) { rowAlbums ->
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .padding(horizontal = gridHPad, vertical = 8.dp)
                                 ) {
-                                    pair.forEach { album ->
+                                    rowAlbums.forEach { album ->
                                         val haptic = LocalHapticFeedback.current
                                         Column(
                                             modifier = Modifier
@@ -456,21 +463,21 @@ fun NewScreen(
                                             )
                                         }
                                     }
-                                    if (pair.size == 1) {
+                                    repeat(squareColumns - rowAlbums.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
                         }
                         "Updated Playlists" -> {
-                            items(content.updatedPlaylists.chunked(2)) { pair ->
+                            items(content.updatedPlaylists.chunked(squareColumns)) { rowPlaylists ->
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .padding(horizontal = gridHPad, vertical = 8.dp)
                                 ) {
-                                    pair.forEach { plItem ->
+                                    rowPlaylists.forEach { plItem ->
                                         val playlistObj = JellyfinPlaylist(
                                             id = plItem.id,
                                             title = plItem.title,
@@ -485,21 +492,21 @@ fun NewScreen(
                                             )
                                         }
                                     }
-                                    if (pair.size == 1) {
+                                    repeat(squareColumns - rowPlaylists.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
                         }
                         "New Music Videos" -> {
-                            items(content.newMusicVideos.chunked(2)) { pair ->
+                            items(content.newMusicVideos.chunked(videoColumns)) { rowVideos ->
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .padding(horizontal = gridHPad, vertical = 8.dp)
                                 ) {
-                                    pair.forEach { video ->
+                                    rowVideos.forEach { video ->
                                         val haptic = LocalHapticFeedback.current
                                         Column(
                                             modifier = Modifier
@@ -579,7 +586,7 @@ fun NewScreen(
                                             }
                                         }
                                     }
-                                    if (pair.size == 1) {
+                                    repeat(videoColumns - rowVideos.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }

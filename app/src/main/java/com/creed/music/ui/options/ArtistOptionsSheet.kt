@@ -197,10 +197,12 @@ fun GlobalArtistOptionsSheet() {
 private fun ArtistOptionMenuItem(
     icon: ImageVector,
     label: String,
-    iconTint: Color = AppTheme.colors.ink,
+    iconTint: Color = Color.Unspecified,
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
+    val colors = AppTheme.colors
+    val actualIconTint = if (iconTint == Color.Unspecified) colors.ink else iconTint
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -211,7 +213,7 @@ private fun ArtistOptionMenuItem(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (enabled) iconTint else iconTint.copy(alpha = 0.4f),
+            tint = if (enabled) actualIconTint else actualIconTint.copy(alpha = 0.4f),
             modifier = Modifier.size(23.dp)
         )
         Spacer(modifier = Modifier.width(18.dp))

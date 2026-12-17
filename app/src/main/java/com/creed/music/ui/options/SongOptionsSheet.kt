@@ -316,9 +316,11 @@ fun GlobalSongOptionsSheet(
 private fun SongOptionMenuItem(
     icon: ImageVector,
     label: String,
-    iconTint: Color = AppTheme.colors.ink,
+    iconTint: Color = Color.Unspecified,
     onClick: () -> Unit
 ) {
+    val colors = AppTheme.colors
+    val actualIconTint = if (iconTint == Color.Unspecified) colors.ink else iconTint
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -329,7 +331,7 @@ private fun SongOptionMenuItem(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = iconTint,
+            tint = actualIconTint,
             modifier = Modifier.size(23.dp)
         )
         Spacer(modifier = Modifier.width(18.dp))
