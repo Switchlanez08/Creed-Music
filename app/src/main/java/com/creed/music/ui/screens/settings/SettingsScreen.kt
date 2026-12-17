@@ -139,6 +139,7 @@ private enum class SettingsSubPage {
     WIFI_STREAMING,
     DOWNLOAD_QUALITY,
     CROSSFADE,
+    EQUALIZER,
     DOWNLOAD_STORAGE,
     DOWNLOADED_MANAGER,
     MOBILE_DATA,
@@ -556,6 +557,7 @@ fun SettingsScreen(
                 if (startOnAudioQuality) onBackClick() else subPage = SettingsSubPage.MAIN
             }
             SettingsSubPage.CROSSFADE,
+            SettingsSubPage.EQUALIZER,
             SettingsSubPage.DOWNLOAD_STORAGE,
             SettingsSubPage.DOWNLOADED_MANAGER,
             SettingsSubPage.MOBILE_DATA,
@@ -580,6 +582,10 @@ fun SettingsScreen(
         }
         SettingsSubPage.CROSSFADE -> {
             CrossfadeScreen(onBackClick = handleBack)
+            return
+        }
+        SettingsSubPage.EQUALIZER -> {
+            EqualizerSubScreen(onBackClick = handleBack)
             return
         }
         SettingsSubPage.AUDIO_QUALITY -> {
@@ -730,30 +736,17 @@ fun SettingsScreen(
                         onClick = { subPage = SettingsSubPage.CROSSFADE }
                     )
                     SettingsRowDivider()
+                    val eqSubtitle = when {
+                        com.creed.music.playback.equalizer.AutoEqManager.engine ==
+                                com.creed.music.playback.equalizer.EqualizerEngine.SYSTEM -> "System Equaliser"
+                        com.creed.music.playback.equalizer.AutoEqManager.enabled ->
+                            com.creed.music.playback.equalizer.AutoEqManager.activeProfileName
+                        else -> "Off"
+                    }
                     SettingsNavRow(
                         title = "Equaliser",
-                        subtitle = "Adjust audio output settings.",
-                        onClick = {
-                            val sessionId = PlayerManager.exoPlayer?.audioSessionId ?: 0
-                            val intent =
-                                Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
-                                    putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
-                                    putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
-                                    putExtra(
-                                        AudioEffect.EXTRA_CONTENT_TYPE,
-                                        AudioEffect.CONTENT_TYPE_MUSIC
-                                    )
-                                }
-                            runCatching {
-                                context.startActivity(intent)
-                            }.onFailure {
-                                Toast.makeText(
-                                    context,
-                                    "System equaliser not available on this device",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
+                        subtitle = eqSubtitle,
+                        onClick = { subPage = SettingsSubPage.EQUALIZER }
                     )
                     SettingsRowDivider()
                     SettingsToggleRow(

@@ -456,6 +456,7 @@ object PlayerManager {
         appContext = appCtx
         NowPlayingHistory.init(appCtx)
         AppSettingsManager.init(appCtx)
+        com.creed.music.playback.equalizer.AutoEqManager.init(appCtx)
 
         val desiredMb = AppSettingsManager.playbackCacheMb
         if (exoPlayer == null || activeCacheLimitMb != desiredMb) {
@@ -579,9 +580,15 @@ object PlayerManager {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): androidx.media3.exoplayer.audio.AudioSink {
+                android.util.Log.d("AutoEqDebug", "buildAudioSink called!")
                 return androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(true)
+                    .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessorChain(
+                        androidx.media3.exoplayer.audio.DefaultAudioSink.DefaultAudioProcessorChain(
+                            com.creed.music.playback.equalizer.ParametricEqAudioProcessor()
+                        )
+                    )
                     .build()
             }
         }.apply {
