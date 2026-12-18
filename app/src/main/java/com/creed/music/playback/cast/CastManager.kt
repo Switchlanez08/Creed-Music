@@ -482,10 +482,6 @@ object PcCastManager {
 
                 val statusTrackId = obj.optString("trackId", "").replace("-", "").lowercase()
                 val currentPhoneId = PlayerManager.currentTrack?.id?.toString().orEmpty().replace("-", "").lowercase()
-                android.util.Log.d(
-                    "CastSyncDebug",
-                    "WS STATUS: statusTrackId=$statusTrackId currentPhoneId=$currentPhoneId ended=${obj.optBoolean("trackEnded", false)}"
-                )
 
                 // If the TV already moved to another queue track, sync the phone UI to match without restarting TV playback
                 if (statusTrackId.isNotBlank() &&
@@ -671,7 +667,6 @@ object PcCastManager {
                             .build()
                         httpClient.newCall(req).execute().use { resp ->
                             if (!resp.isSuccessful) {
-                                android.util.Log.w("CastSyncDebug", "JF /Sessions HTTP ${resp.code}")
                                 return@runCatching null
                             }
                             val arr = JSONArray(resp.body?.string() ?: return@runCatching null)
@@ -716,10 +711,6 @@ object PcCastManager {
                     val normPlayingId = rawPlayingId.replace("-", "").lowercase()
                     val normCurrentId = PlayerManager.currentTrack?.id?.toString()?.replace("-", "")?.lowercase()
 
-                    android.util.Log.d(
-                        "CastSyncDebug",
-                        "JF poll: playingId=$normPlayingId name='$playingName' currentPhoneId=$normCurrentId queueSize=${PlayerManager.queue.size}"
-                    )
 
                     if (normPlayingId.isNotBlank() && normPlayingId != normCurrentId) {
                         val matchingIdx = PlayerManager.queue.indexOfFirst {
@@ -1115,10 +1106,6 @@ object PcCastManager {
                 }
 
                 val state = transportResp?.let { extractXmlTagValue(it, "CurrentTransportState") } ?: ""
-                android.util.Log.d(
-                    "CastSyncDebug",
-                    "DLNA poll: state=$state pos=$newPosMs dur=$newDurMs prevPos=$prevPolledPosMs prevDur=$prevPolledDurMs"
-                )
 
                 val endedByState = sawPlaying &&
                         (state.equals("STOPPED", ignoreCase = true) || state.equals("NO_MEDIA_PRESENT", ignoreCase = true))

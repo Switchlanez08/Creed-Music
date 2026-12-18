@@ -7,42 +7,29 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.Coil
 import coil.ImageLoader
 import coil.decode.ImageDecoderDecoder
 import com.creed.music.ui.screens.MainScreen
-import com.creed.music.ui.theme.AppTheme
 import com.creed.music.ui.theme.MyApplicationTheme
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 
 private object NoIndication : IndicationNodeFactory {
@@ -59,24 +46,20 @@ private object NoIndication : IndicationNodeFactory {
 }
 
 class MainActivity : ComponentActivity() {
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (PcCastManager.isConnected) {
-            when (event.keyCode) {
+            when (keyCode) {
                 KeyEvent.KEYCODE_VOLUME_UP -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) {
-                        PcCastManager.stepVolume(+0.10f)
-                    }
+                    PcCastManager.stepVolume(+0.10f)
                     return true
                 }
                 KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) {
-                        PcCastManager.stepVolume(-0.10f)
-                    }
+                    PcCastManager.stepVolume(-0.10f)
                     return true
                 }
             }
         }
-        return super.dispatchKeyEvent(event)
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,7 +114,7 @@ class MainActivity : ComponentActivity() {
                 }
                 isLoggedIn = restored
                 isReady = true
-                delay(300L)
+                delay(300.milliseconds)
                 showLaunchOverlay = false
             }
 

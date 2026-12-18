@@ -187,7 +187,7 @@ Creed Music is an independent passion project built and maintained in my free ti
 
 **Made with ❤️ for the Jellyfin community**
 
-*Creed Music is an independent project and is not affiliated with Jellyfin, Apple Music, or Last.fm. Jellyfin is a trademark of the Jellyfin project.*
+*Creed Music is an independent project and is not affiliated with Jellyfin or Last.fm. Jellyfin is a trademark of the Jellyfin project.*
 
 ---
 

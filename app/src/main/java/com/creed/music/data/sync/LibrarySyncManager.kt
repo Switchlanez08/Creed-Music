@@ -155,7 +155,6 @@ object LibrarySyncManager {
 
             SmartPlaylistEvaluator.clearCache()
             syncVersion++
-            android.util.Log.d("LibrarySyncManager", "Fast delta sync completed (${recentAlbums.size} recent albums)")
         } catch (e: Throwable) {
             android.util.Log.e("LibrarySyncManager", "Delta sync failed", e)
         } finally {
@@ -297,7 +296,6 @@ object LibrarySyncManager {
             playlists.forEach { pl ->
                 runCatching { JellyfinManager.refreshSmartPlaylistTracksIfNeeded(pl.id) }
             }
-            android.util.Log.d("LibrarySyncManager", "Synced ${albums.size} albums, ${tracks.size} tracks")
 
             // Silently pre-warm artist extras in background so artist pages open instantaneously
             val allAlbumsByArtist = currentDao.getAllAlbumsOnce().groupBy { it.artistName.lowercase().trim() }

@@ -283,7 +283,7 @@ fun SmartPlaylistCreatorSheet(
             containerColor = colors.surfaceGrouped,
             title = { Text("Custom Song Limit", color = colors.ink, fontWeight = FontWeight.Bold) },
             text = {
-                CompactAppleInput(
+                CompactInput(
                     value = tempLimit,
                     onValueChange = { tempLimit = it.filter { ch -> ch.isDigit() } },
                     placeholder = "e.g. 75",
@@ -321,7 +321,7 @@ fun SmartPlaylistCreatorSheet(
             containerColor = colors.surfaceGrouped,
             title = { Text("Cover Image URL", color = colors.ink, fontWeight = FontWeight.Bold) },
             text = {
-                CompactAppleInput(
+                CompactInput(
                     value = tempUrl,
                     onValueChange = { tempUrl = it },
                     placeholder = "https://example.com",
@@ -763,7 +763,7 @@ fun SmartPlaylistCreatorSheet(
                                     exit = shrinkVertically() + fadeOut()
                                 ) {
                                     Column(modifier = Modifier.padding(top = 12.dp)) {
-                                        CompactAppleInput(
+                                        CompactInput(
                                             value = tagArtistName,
                                             onValueChange = { tagArtistName = it },
                                             placeholder = "Artist name (e.g. Shenseea)",
@@ -940,7 +940,7 @@ fun SmartPlaylistCreatorSheet(
                                             if (idx > 0) Spacer(modifier = Modifier.height(10.dp))
                                             when (node) {
                                                 is SmartRuleNode.Rule -> {
-                                                    AppleRuleRow(
+                                                    SmartRuleRow(
                                                         rule = node,
                                                         autocompleteIndex = autocompleteIndex,
                                                         canRemove = ruleNodes.size > 1,
@@ -953,7 +953,7 @@ fun SmartPlaylistCreatorSheet(
                                                     )
                                                 }
                                                 is SmartRuleNode.Group -> {
-                                                    AppleRuleGroupCard(
+                                                    SmartRuleGroupCard(
                                                         group = node,
                                                         autocompleteIndex = autocompleteIndex,
                                                         onUpdateGroup = { updatedGroup ->
@@ -1114,7 +1114,7 @@ private fun MatchModeHeader(
 }
 
 @Composable
-private fun AppleRuleGroupCard(
+private fun SmartRuleGroupCard(
     group: SmartRuleNode.Group,
     autocompleteIndex: LibraryAutocompleteIndex,
     onUpdateGroup: (SmartRuleNode.Group) -> Unit,
@@ -1141,7 +1141,7 @@ private fun AppleRuleGroupCard(
         }
         group.children.forEachIndexed { childIdx, child ->
             if (child is SmartRuleNode.Rule) {
-                AppleRuleRow(
+                SmartRuleRow(
                     rule = child,
                     autocompleteIndex = autocompleteIndex,
                     canRemove = group.children.size > 1,
@@ -1201,7 +1201,7 @@ private fun RemoveCircleButton(onClick: () -> Unit, description: String) {
 }
 
 @Composable
-private fun AppleRuleRow(
+private fun SmartRuleRow(
     rule: SmartRuleNode.Rule,
     autocompleteIndex: LibraryAutocompleteIndex,
     canRemove: Boolean,
@@ -1289,7 +1289,7 @@ private fun AppleRuleRow(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Box(modifier = Modifier.weight(1f)) {
-                        CompactAppleInput(
+                        CompactInput(
                             value = amountStr,
                             onValueChange = { next ->
                                 val digits = next.filter { it.isDigit() }
@@ -1314,7 +1314,7 @@ private fun AppleRuleRow(
                 if (rule.operator != SmartRuleOperator.HAS_ANY) {
                     val latestRule by androidx.compose.runtime.rememberUpdatedState(rule)
                     val latestOnUpdate by androidx.compose.runtime.rememberUpdatedState(onUpdate)
-                    CompactAppleInput(
+                    CompactInput(
                         value = rule.value,
                         onValueChange = { next -> latestOnUpdate(latestRule.copy(value = next.filter { it.isDigit() })) },
                         placeholder = when (rule.field) {
@@ -1331,7 +1331,7 @@ private fun AppleRuleRow(
                 Column {
                     val latestRule by androidx.compose.runtime.rememberUpdatedState(rule)
                     val latestOnUpdate by androidx.compose.runtime.rememberUpdatedState(onUpdate)
-                    CompactAppleInput(
+                    CompactInput(
                         value = rule.value,
                         onValueChange = { latestOnUpdate(latestRule.copy(value = it)) },
                         placeholder = "Enter ${rule.field.label.lowercase()}",
@@ -1382,7 +1382,7 @@ private fun AppleRuleRow(
 }
 
 @Composable
-private fun CompactAppleInput(
+private fun CompactInput(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,

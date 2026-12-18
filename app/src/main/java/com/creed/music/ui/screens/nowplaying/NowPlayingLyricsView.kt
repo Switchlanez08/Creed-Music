@@ -639,7 +639,7 @@ private fun smoothstep(x: Float): Float {
 }
 
 /**
- * Bloom on held syllables (Apple Music style).
+ * Bloom on held syllables (modern streaming UI style).
  *  • Two tight layers (a bright core and a slightly wider edge glow) that hug the letter shapes.
  *  • It swells while the note is held (longer notes get bigger and brighter), breathes gently,
  *    then releases smoothly once the syllable ends.

@@ -1866,7 +1866,6 @@ object JellyfinManager {
                     queryParameters = queryParams
                 ).content
 
-                android.util.Log.d("JellyfinManager", "Fetched ${result.items.size} albums")
 
                 result.items.map { item ->
                     val hasImage = !item.imageTags.isNullOrEmpty()
@@ -2106,7 +2105,6 @@ object JellyfinManager {
                     albumDeferred.await() to tracksDeferred.await()
                 }
 
-                android.util.Log.d("JellyfinManager", "Fetched ${tracksResult.items.size} tracks for ${albumDto.name}")
 
                 val tracks = tracksResult.items.mapIndexed { index, item ->
                     val source = item.mediaSources?.firstOrNull()
@@ -2605,7 +2603,6 @@ object JellyfinManager {
 
                 }
 
-                android.util.Log.d("JellyfinManager", "Loaded ${allSongs.size} total songs")
                 allSongs
             } catch (e: Throwable) {
                 android.util.Log.e("JellyfinManager", "Error fetching all songs", e)
@@ -2951,7 +2948,6 @@ object JellyfinManager {
                     startIndex += mapped.size
                 }
 
-                android.util.Log.d("JellyfinManager", "Loaded ${allArtists.size} permitted album artists")
                 allArtists
             } catch (e: Throwable) {
                 android.util.Log.e("JellyfinManager", "Error fetching artists", e)
@@ -3832,7 +3828,6 @@ object JellyfinManager {
             if (itemId in pendingFavoriteWrites) return@withContext (itemId in favoriteTrackIds)
             val lastWrite = recentFavoriteWrites[itemId]
             if (lastWrite != null && System.currentTimeMillis() - lastWrite < FAV_TRUST_MS) {
-                android.util.Log.d("FavDebug", "sync $itemId skipped, trusting local=${itemId in favoriteTrackIds}")
                 return@withContext (itemId in favoriteTrackIds)
             }
             val currentApi = api ?: return@withContext (itemId in favoriteTrackIds)
@@ -3847,7 +3842,6 @@ object JellyfinManager {
                     )
                 ).content
                 val isFav = dto.userData?.isFavorite == true
-                android.util.Log.d("FavDebug", "sync $itemId server=$isFav userDataNull=${dto.userData == null} local=${itemId in favoriteTrackIds}")
                 // A write may have started while we were waiting for the server
                 if (itemId in pendingFavoriteWrites) return@runCatching (itemId in favoriteTrackIds)
                 setLocalFavorite(itemId, isFav)
@@ -3898,7 +3892,6 @@ object JellyfinManager {
                     false
                 }
 
-                android.util.Log.d("FavDebug", "setFavorite $itemId -> $isFavorite ok=$ok")
                 // If the server rejected it, undo the instant update
                 if (!ok) {
                     setLocalFavorite(itemId, !isFavorite)

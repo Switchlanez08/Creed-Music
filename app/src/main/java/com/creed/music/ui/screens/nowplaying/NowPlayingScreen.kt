@@ -1217,7 +1217,7 @@ private fun LandscapeNowPlayingBody(
                     .fillMaxHeight()
                     .padding(end = 6.dp)
             ) {
-                // Header row (shown on Controls & Lyrics views; hidden on Queue view just like Apple Music)
+                // Header row (shown on Controls & Lyrics views; hidden on Queue view)
                 if (mode != NpMode.Queue) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

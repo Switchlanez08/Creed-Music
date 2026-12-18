@@ -1,6 +1,5 @@
 package com.creed.music.playback.equalizer
 
-import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
@@ -55,15 +54,16 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
     private var lastAppliedVersion = -1
     private var preampLinear = 1.0
     private var filters: List<BiquadState> = emptyList()
-    private var loggedQueueOnce = false
 
-    override fun isActive(): Boolean = true
+    override fun isActive(): Boolean {
+        if (!super.isActive()) return false
+        if (!AutoEqManager.dspEnabledSnapshot) return false
+        val hasActiveBands = AutoEqManager.dspBandsSnapshot.any { abs(it.gainDb) > 0.01f }
+        val hasPreamp = abs(AutoEqManager.dspPreampSnapshot) > 0.01f
+        return hasActiveBands || hasPreamp
+    }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
-        Log.d(
-            "AutoEqDebug",
-            "onConfigure: sr=${inputAudioFormat.sampleRate} ch=${inputAudioFormat.channelCount} enc=${inputAudioFormat.encoding}"
-        )
         if (inputAudioFormat == AudioFormat.NOT_SET) {
             return AudioFormat.NOT_SET
         }
@@ -73,12 +73,10 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
             C.ENCODING_PCM_32BIT,
             C.ENCODING_PCM_FLOAT -> Unit
             else -> {
-                Log.e("AutoEqDebug", "Unsupported encoding: ${inputAudioFormat.encoding}")
                 throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
             }
         }
         lastAppliedVersion = -1
-        loggedQueueOnce = false
         return AudioFormat(
             inputAudioFormat.sampleRate,
             inputAudioFormat.channelCount,
@@ -170,13 +168,6 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         val encoding = inputAudioFormat.encoding
 
         refreshCoefficientsIfNeeded(sampleRate)
-        if (!loggedQueueOnce) {
-            loggedQueueOnce = true
-            Log.d(
-                "AutoEqDebug",
-                "queueInput active: enabled=${AutoEqManager.dspEnabledSnapshot} preamp=${AutoEqManager.dspPreampSnapshot} filters=${filters.size} enc=$encoding"
-            )
-        }
 
         val bytesPerSample = when (encoding) {
             C.ENCODING_PCM_16BIT -> 2
@@ -191,7 +182,7 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         val bypass = !AutoEqManager.dspEnabledSnapshot || (activeFilters.isEmpty() && abs(pre - 1.0) < 1e-6)
 
         var ch = 0
-        for (i in 0 until sampleCount) {
+        repeat(sampleCount) {
             val rawSample = when (encoding) {
                 C.ENCODING_PCM_16BIT -> inputBuffer.getShort().toDouble() / 32768.0
                 C.ENCODING_PCM_24BIT -> {
@@ -230,6 +221,7 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         outBuffer.flip()
     }
 
+    @Deprecated("Deprecated in parent")
     override fun onFlush() {
         filters.forEach { it.resetHistory() }
     }
@@ -237,6 +229,5 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
     override fun onReset() {
         filters = emptyList()
         lastAppliedVersion = -1
-        loggedQueueOnce = false
     }
 }
