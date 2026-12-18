@@ -479,14 +479,21 @@ fun SmartPlaylistCreatorSheet(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            val hasCoverImage = selectedImageUri != null || customImageUrl.isNotBlank() || initialImageUrl != null
                             Box {
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .size(216.dp)
-                                        .shadow(elevation = 12.dp, shape = RoundedCornerShape(12.dp))
+                                        .then(
+                                            if (hasCoverImage) {
+                                                Modifier.shadow(elevation = 12.dp, shape = RoundedCornerShape(12.dp))
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(DsField)
+                                        .background(DsCard)
                                         .clickable { showCoverMenu = true }
                                 ) {
                                     when {
