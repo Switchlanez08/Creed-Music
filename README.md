@@ -7,13 +7,13 @@
 [![Issues](https://img.shields.io/github/issues/Switchlanez08/Creed-Music?style=flat-square)](https://github.com/Switchlanez08/Creed-Music/issues)
 [![License: GPL-3.0](https://img.shields.io/github/license/Switchlanez08/Creed-Music?style=flat-square)](LICENSE)
 
-[Overview](#overview) • [Previews](#previews) • [Server Plugin](#works-with) • [Download](#installation) • [Tech Stack](#technical-stack) • [Support](#support-the-project)
+[Overview](#overview) • [Previews](#previews) • [Smart Playlists](#smart-playlists--playlist-studio) • [Server Plugin](#works-with) • [Download](#installation) • [Tech Stack](#technical-stack) • [Support](#support-the-project)
 
 </div>
 
 ## Overview
 
-**Creed Music** is an open-source, native Android music and music-video client for **Jellyfin**. Built from the ground up with Jetpack Compose and Material 3, it brings modern streaming visuals to your self-hosted library—featuring **H.264 MP4 animated album covers**, **word-by-word TTML karaoke lyrics**, **integrated music video playback**, **TV/PC casting**, and **installable APK icon packs**.
+**Creed Music** is an open-source, native Android music and music-video client for **Jellyfin**. Built from the ground up with Jetpack Compose and Material 3, it brings modern streaming visuals to your self-hosted library—featuring **H.264 MP4 animated album covers**, **word-by-word TTML karaoke lyrics**, **integrated music video playback**, **TV/PC casting**, and **installable APK icon packs**, **rule-based smart playlists**, and a **dedicated landscape layout**.
 
 Core library browsing, standard LRC lyrics, music videos, and offline downloads work out of the box with Jellyfin, while animated MP4 covers, TTML lyrics, Essential album tagging, and real-world popularity rankings are powered by the companion open-source **[Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)**.
 
@@ -65,9 +65,27 @@ Browse your **Music Videos**, **Playlists**, **Artists**, and **Songs**, or down
   <img src="screenshots/Library.png" width="100%" alt="Music videos, Playlists, Artists, Songs, and Downloads">
 </p>
 
+### Smart Playlists & Playlist Studio
+
+Build playlists that fill themselves. The **Playlist Studio** lets you set a custom cover, a name and description, and choose where a playlist appears (**Top Picks**, **Mood**, **Stations**, **Artist Page**, or a **Genre** such as Pop, Hip-Hop, R&B, Rock, and more). Flip on **Smart Playlist** to create **All / Any match rules** (for example *Popular is Yes*, *Genre is Pop*, *Release Date newer than 1 year*), add **rule groups**, set a **song limit**, and choose how songs are **selected** (such as Random). A live preview shows how many songs currently match.
+
+<p align="center">
+  <img src="screenshots/SmartPlaylists.png" width="100%" alt="Playlist studio with custom cover and placement tags, and Smart rules with All/Any rules, limits and sorting">
+</p>
+
+### Landscape Layout
+
+Creed Music adapts to wide screens with side-by-side layouts: **Album pages** with the Lossless badge, bio, and track list, **Artist pages** with cover art, play button, and latest release, **Now Playing** with full controls and stream quality, **synced Lyrics beside the cover**, and the **Queue** with shuffle, repeat, and Continue Playing, plus options to save or clear it.
+
+<p align="center">
+  <img src="screenshots/Landscape.png" width="100%" alt="Landscape layout: Album pages, Artist pages, Now Playing, Lyrics, and Queue">
+</p>
+
 ### Audio Quality, Crossfade & Customization
 
-Fine-tune **Hi-Res Lossless** streaming and download tiers up to 24-bit/192 kHz, configure **Automatic or Manual Crossfade**, toggle **Sound Check** volume normalization, and switch between **Light, Dark, System themes, and custom APK Icon Packs**.
+Choose separate **Wi-Fi** and **Mobile Data** streaming tiers (**High Efficiency AAC**, **High Quality AAC 256 kbps**, **Lossless**, and **Hi-Res Lossless** up to 24-bit/192 kHz) along with matching **download quality** tiers, each with data and storage estimates. Configure **Automatic, Manual, or Off Crossfade**, toggle **Sound Check** volume normalization, and switch between **Light, Dark, System themes, and custom APK Icon Packs**.
+
+Customize the **Interface** with mini player gestures (**swipe to skip tracks**, hide the next/previous buttons) and a reorderable **navigation bar**, enable **Animated Art** for album, artist, and playlist artwork (with an option to **reduce Now Playing motion**), turn on **Adaptive Backgrounds** that match the artwork, and show custom **Artist Logos** on artist pages.
 
 <p align="center">
   <img src="screenshots/Settings.png" width="100%" alt="Audio quality, Crossfade, Downloads, Themes, Animated art, and Settings">
@@ -95,7 +113,7 @@ Fine-tune **Hi-Res Lossless** streaming and download tiers up to 24-bit/192 kHz,
 
 1. Download the latest `.apk` from the **[Releases](https://github.com/Switchlanez08/Creed-Music/releases)** page (or add this repository to **Obtainium** for automatic updates).
 2. *(Recommended)* Install the open-source **[Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)** (to unlock **H.264 MP4 animated covers**, **TTML word-by-word lyrics**, automatic **Essential album tagging**, and **Last.fm popularity rankings**) along with the **[Music Tags](https://github.com/jyourstone/jellyfin-musictags-plugin)** Jellyfin plugin for `COPYRIGHT`, `GENRE`, and `RELEASETYPE` tag extraction (needed to categorize releases properly on Artist pages).
-3. *(Optional)* Tag your playlists (`TPFY`, `SARS`, `MOOD`, `ARTIST: <Name>`) and radio streams (`RADIO`) in Jellyfin to populate the curated Home sections, Artist pages, and Radio tab (untagged playlists will appear in **Recommended Playlists**).
+3. *(Optional)* Tag your playlists (`TPFY`, `SARS`, `MOOD`, `ARTIST: <Name>`) and radio streams (`RADIO`) in Jellyfin to populate the curated Home sections, Artist pages, and Radio tab (untagged playlists will appear in **Recommended Playlists**). You can also set where a playlist shows up directly in the app with the **Playlist Studio**.
 4. *(Optional)* Install a standalone **Icon Pack APK** or build your own using the **[Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Template)**.
 5. Open the downloaded `.apk` on your Android device and allow installation from your browser/file manager if prompted.
 6. Launch **Creed Music**, select your auto-discovered Jellyfin server (or enter your server URL), and sign in.
