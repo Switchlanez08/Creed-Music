@@ -16,8 +16,8 @@ android {
         applicationId = "com.creed.music"
         minSdk = 33
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -26,7 +26,6 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "src/main/keepRules/rules.keep"
@@ -63,11 +62,10 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     implementation("com.google.code.gson:gson:2.11.0")
-    implementation("androidx.media3:media3-exoplayer:1.4.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
-    implementation("androidx.media3:media3-ui:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.9.0")
+    implementation("androidx.media3:media3-ui:1.9.0")
     implementation("io.coil-kt:coil-svg:2.7.0")
-    implementation("androidx.media3:media3-session:1.4.1")
+    implementation("androidx.media3:media3-session:1.9.0")
     ksp(libs.androidx.room.compiler)
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation(libs.androidx.compose.runtime.saved.instance.state)
