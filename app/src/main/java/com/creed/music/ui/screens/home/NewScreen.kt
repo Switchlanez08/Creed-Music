@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import android.content.res.Configuration
 import androidx.compose.ui.layout.ContentScale
@@ -709,10 +710,13 @@ private fun NewTabSongRow(
 ) {
     val colors = AppTheme.colors
     val haptic = LocalHapticFeedback.current
+    val isUnavailableOffline = !PlayerManager.isTrackAvailableForPlayback(track.id)
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer(alpha = if (isUnavailableOffline) 0.38f else 1f)
             .combinedClickable(
+                enabled = !isUnavailableOffline,
                 onClick = onClick,
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)

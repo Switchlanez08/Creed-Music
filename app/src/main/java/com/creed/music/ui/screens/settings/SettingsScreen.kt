@@ -161,6 +161,7 @@ object AppSettingsManager {
     private const val KEY_MOBILE_DATA_STREAMING = "mobile_data_streaming"
     private const val KEY_MOBILE_DATA_SAVER = "mobile_data_saver"
     private const val KEY_USE_SD_CARD = "download_use_sd_card"
+    private const val KEY_DOWNLOAD_ANIMATED_COVERS = "download_animated_covers"
     private const val KEY_PLAYBACK_CACHE_MB = "playback_cache_mb"
     private const val KEY_MOBILE_DATA_DOWNLOADS = "mobile_data_downloads"
     private const val KEY_THEME_MODE = "display_theme_mode"
@@ -241,6 +242,8 @@ object AppSettingsManager {
         private set
     var useSdCardStorage by mutableStateOf(false)
         private set
+    var downloadAnimatedCovers by mutableStateOf(true)
+        private set
 
     private var initialized = false
 
@@ -307,6 +310,7 @@ object AppSettingsManager {
         mobileDataEnabled = prefs.getBoolean(KEY_MOBILE_DATA_STREAMING, true)
         mobileDataSaverEnabled = prefs.getBoolean(KEY_MOBILE_DATA_SAVER, false)
         useSdCardStorage = prefs.getBoolean(KEY_USE_SD_CARD, false)
+        downloadAnimatedCovers = prefs.getBoolean(KEY_DOWNLOAD_ANIMATED_COVERS, true)
         initialized = true
     }
 
@@ -468,6 +472,11 @@ object AppSettingsManager {
         useSdCardStorage = useSdCard
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit { putBoolean(KEY_USE_SD_CARD, useSdCard) }
+    }
+    fun updateDownloadAnimatedCovers(context: Context, enabled: Boolean) {
+        downloadAnimatedCovers = enabled
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putBoolean(KEY_DOWNLOAD_ANIMATED_COVERS, enabled) }
     }
     fun resolveActiveStreamBitrate(context: Context?): Int? {
         if (mobileDataSaverEnabled) return AudioQualityTier.HIGH_EFFICIENCY.maxBitrate
@@ -781,6 +790,13 @@ fun SettingsScreen(
                         title = "Downloaded Music",
                         showChevron = false,
                         onClick = { subPage = SettingsSubPage.DOWNLOADED_MANAGER }
+                    )
+                    SettingsRowDivider()
+                    SettingsToggleRow(
+                        title = "Download Animated Covers",
+                        subtitle = "Save animated album covers for offline playback when downloading songs.",
+                        checked = AppSettingsManager.downloadAnimatedCovers,
+                        onCheckedChange = { AppSettingsManager.updateDownloadAnimatedCovers(context, it) }
                     )
                     SettingsRowDivider()
                     SettingsNavRow(

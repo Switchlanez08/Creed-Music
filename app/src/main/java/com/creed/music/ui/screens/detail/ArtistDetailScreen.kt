@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import android.content.res.Configuration
 import androidx.compose.ui.layout.ContentScale
@@ -791,6 +792,7 @@ fun ArtistDetailScreen(
                             topSongs.take(5).forEachIndexed { index, song ->
                                 SwipeableSongRow(track = playableTopSongs[index]) {
                                     ArtistTopSongRow(
+                                        trackId = song.id,
                                         title = song.title,
                                         albumAndYear = song.albumAndYear,
                                         imageUrl = song.imageUrl,
@@ -1122,6 +1124,7 @@ fun ArtistDetailScreen(
                         val song = topSongs[index]
                         SwipeableSongRow(track = playableTopSongs[index]) {
                             ArtistTopSongRow(
+                                trackId = song.id,
                                 title = song.title,
                                 albumAndYear = song.albumAndYear,
                                 imageUrl = song.imageUrl,
@@ -1629,6 +1632,7 @@ fun FavouriteAlbumRow(
 }
 @Composable
 fun ArtistTopSongRow(
+    trackId: UUID? = null,
     title: String,
     albumAndYear: String,
     imageUrl: String? = null,
@@ -1640,10 +1644,13 @@ fun ArtistTopSongRow(
     val colors = AppTheme.colors
     val coverColor = if (coverColor == Color.Unspecified) colors.surfaceCard else coverColor
     val haptic = LocalHapticFeedback.current
+    val isUnavailableOffline = trackId != null && !PlayerManager.isTrackAvailableForPlayback(trackId)
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer(alpha = if (isUnavailableOffline) 0.38f else 1f)
             .combinedClickable(
+                enabled = !isUnavailableOffline,
                 onClick = onClick,
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)

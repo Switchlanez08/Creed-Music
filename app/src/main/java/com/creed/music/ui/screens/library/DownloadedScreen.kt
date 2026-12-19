@@ -56,39 +56,24 @@ fun DownloadedScreen(
     val colors = AppTheme.colors
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val gridColumns = if (isLandscape) 4 else 2
-    var allSongs by remember { mutableStateOf<List<PlayingTrack>>(emptyList()) }
-    var allAlbums by remember { mutableStateOf<List<JellyfinAlbum>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-
-    LaunchedEffect(Unit) {
-        allSongs = JellyfinManager.getAllSongs()
-        allAlbums = JellyfinManager.getAlbums(recentlyAdded = false)
-        isLoading = false
+    val downloadedAudioTracks = remember(DownloadManager.downloadedTracks.size, DownloadManager.downloadOrderMs.size) {
+        DownloadManager.downloadedTracks.values
+            .filter { !it.isVideo }
+            .sortedByDescending { DownloadManager.downloadOrderMs[it.id] ?: 0L }
     }
 
-    val downloadedIds = remember(DownloadManager.trackStates.size) {
-        DownloadManager.trackStates
-            .filterValues { it is TrackDownloadState.Downloaded }
-            .keys
-    }
-
-    val downloadedAudioTracks = remember(allSongs, downloadedIds) {
-        allSongs.filter { it.id in downloadedIds && !it.isVideo }
-    }
-
-    val downloadedAlbums = remember(downloadedAudioTracks, allAlbums) {
+    val downloadedAlbums = remember(downloadedAudioTracks) {
         downloadedAudioTracks
-            .reversed()
-            .groupBy { it.albumTitle.ifBlank { "Single" } }
-            .mapNotNull { (albumTitle, tracks) ->
+            .groupBy { it.albumId?.toString() ?: it.albumTitle.ifBlank { "Single" }.lowercase() }
+            .mapNotNull { (_, tracks) ->
                 val first = tracks.firstOrNull() ?: return@mapNotNull null
-                allAlbums.firstOrNull { it.title.equals(albumTitle, ignoreCase = true) }
-                    ?: JellyfinAlbum(
-                        id = first.id,
-                        title = albumTitle,
-                        artist = formatArtistString(first.artist),
-                        imageUrl = first.imageUrl
-                    )
+                JellyfinAlbum(
+                    id = first.albumId ?: first.id,
+                    title = first.albumTitle.ifBlank { "Single" },
+                    artist = formatArtistString(first.artist),
+                    imageUrl = first.imageUrl,
+                    isExplicit = tracks.any { it.isExplicit }
+                )
             }
     }
 
@@ -167,18 +152,7 @@ fun DownloadedScreen(
                 )
             }
 
-            if (isLoading) {
-                item(key = "loading_downloads") {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 32.dp)
-                    ) {
-                        CircularProgressIndicator(color = colors.ink)
-                    }
-                }
-            } else if (downloadedAlbums.isEmpty()) {
+            if (downloadedAlbums.isEmpty()) {
                 item(key = "empty_downloads") {
                     Text(
                         text = "Downloaded albums and songs will appear here for offline playback.",

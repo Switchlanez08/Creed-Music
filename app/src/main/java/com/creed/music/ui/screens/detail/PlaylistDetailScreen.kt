@@ -66,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -149,8 +150,21 @@ fun PlaylistDetailScreen(
                 detail = fresh
                 isFavorite = fresh.isFavorite
             } else if (cached == null) {
-                onBackClick()
-                return@LaunchedEffect
+                val offlineTracks = DownloadManager.downloadedTracks.values
+                    .filter { !it.isVideo }
+                    .toList()
+                if (downloadedOnly && offlineTracks.isNotEmpty()) {
+                    detail = JellyfinPlaylistDetail(
+                        id = playlist.id,
+                        title = playlist.title,
+                        imageUrl = playlist.imageUrl,
+                        summaryText = "${offlineTracks.size} ${if (offlineTracks.size == 1) "song" else "songs"}",
+                        tracks = offlineTracks
+                    )
+                } else {
+                    onBackClick()
+                    return@LaunchedEffect
+                }
             }
         }
         isLoading = false
@@ -177,8 +191,9 @@ fun PlaylistDetailScreen(
         )
     }
     val rawTracks = detail?.tracks ?: emptyList()
-    val tracks = remember(rawTracks, downloadedOnly, DownloadManager.trackStates.size) {
-        if (downloadedOnly) rawTracks.filter { DownloadManager.isDownloaded(it.id) } else rawTracks
+    val tracks = remember(rawTracks, downloadedOnly, DownloadManager.trackStates.size, DownloadManager.downloadedTracks.size) {
+        val base = if (downloadedOnly) rawTracks.filter { DownloadManager.isDownloaded(it.id) } else rawTracks
+        base.map { t -> DownloadManager.getOfflineTrack(t.id) ?: t }
     }
 
     var featuredArtists by remember { mutableStateOf<List<JellyfinArtist>>(emptyList()) }
@@ -929,11 +944,14 @@ fun PlaylistTrackRow(
 ) {
     val colors = AppTheme.colors
     val haptic = LocalHapticFeedback.current
+    val isUnavailableOffline = !PlayerManager.isTrackAvailableForPlayback(track.id)
     SwipeableSongRow(track = track) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer(alpha = if (isUnavailableOffline) 0.38f else 1f)
                 .combinedClickable(
+                    enabled = !isUnavailableOffline,
                     onClick = onClick,
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)

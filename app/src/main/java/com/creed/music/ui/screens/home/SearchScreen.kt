@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import android.content.res.Configuration
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -472,6 +473,7 @@ fun SearchScreen(
                                 )
                             }
                             is RecentSearchItem.Song -> {
+                                val isUnavailable = !PlayerManager.isTrackAvailableForPlayback(recent.track.id)
                                 SwipeableSongRow(track = recent.track) {
                                     SearchResultRow(
                                         title = recent.track.title,
@@ -479,6 +481,7 @@ fun SearchScreen(
                                         imageUrl = recent.track.imageUrl,
                                         isExplicit = recent.track.isExplicit,
                                         showMoreIcon = false,
+                                        isDisabledOffline = isUnavailable,
                                         onClick = {
                                             PlayerManager.playTracks(listOf(recent.track), 0)
                                         },
@@ -565,6 +568,7 @@ fun SearchScreen(
                     }
 // Songs Section
                     itemsIndexed(searchResults.songs, key = { idx, song -> "song_${song.id}$idx" }) { index, song ->
+                        val isUnavailable = !PlayerManager.isTrackAvailableForPlayback(song.id)
                         SwipeableSongRow(track = song) {
                             SearchResultRow(
                                 title = song.title,
@@ -572,6 +576,7 @@ fun SearchScreen(
                                 imageUrl = song.imageUrl,
                                 isExplicit = song.isExplicit,
                                 showMoreIcon = false,
+                                isDisabledOffline = isUnavailable,
                                 onClick = {
                                     RecentSearchStore.record(RecentSearchItem.Song(song))
                                     PlayerManager.playTracks(searchResults.songs, index)
@@ -654,6 +659,7 @@ fun SearchResultRow(
     isExplicit: Boolean = false,
     isCircular: Boolean = false,
     showMoreIcon: Boolean = true,
+    isDisabledOffline: Boolean = false,
     onClick: () -> Unit = {},
     onLongClick: (() -> Unit)? = null
 ) {
@@ -664,7 +670,9 @@ fun SearchResultRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer(alpha = if (isDisabledOffline) 0.38f else 1f)
             .combinedClickable(
+                enabled = !isDisabledOffline,
                 onClick = {
                     focusManager.clearFocus(force = true)
                     keyboardController?.hide()

@@ -110,6 +110,8 @@ class MainActivity : ComponentActivity() {
                         .respectCacheHeaders(false)
                         .build()
                     Coil.setImageLoader(imageLoader)
+                    LibrarySyncManager.init(context)
+                    DownloadManager.init(context)
                     JellyfinManager.restoreSavedSession(context)
                 }
                 isLoggedIn = restored

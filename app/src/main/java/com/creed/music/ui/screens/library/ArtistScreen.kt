@@ -54,18 +54,17 @@ fun ArtistScreen(
     var artists by remember { mutableStateOf<List<JellyfinArtist>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion) {
-        val allArtists = JellyfinManager.getArtists()
+    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion, DownloadManager.downloadedTracks.size) {
         artists = if (downloadedOnly) {
-            val downloadedArtistNames = JellyfinManager.getAllSongs()
-                .filter { DownloadManager.isDownloaded(it.id) }
-                .flatMap { it.artist.split(",", ";", "/", " feat. ", " ft. ") }
+            val allArtists = JellyfinManager.getArtists(forceNetwork = false)
+            val downloadedArtistNames = DownloadManager.downloadedTracks.values
+                .flatMap { it.artist.split(",", ";", "/", "&", " feat. ", " ft. ") }
                 .map { it.trim().lowercase() }
                 .filter { it.isNotEmpty() }
                 .toSet()
             allArtists.filter { it.name.trim().lowercase() in downloadedArtistNames }
         } else {
-            allArtists
+            JellyfinManager.getArtists()
         }
         isLoading = false
     }

@@ -11,6 +11,7 @@ import java.lang.reflect.Type
 
 object LocalSnapshotCache {
     private val gson: Gson = Gson()
+    @Volatile
     private var cacheDir: File? = null
 
     fun init(context: Context) {

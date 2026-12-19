@@ -137,7 +137,7 @@ object PlayerManager {
                 if (countedAsPlay) {
                     SmartPlaylistEvaluator.recordTrackPlayed(prevId)
                 }
-                JellyfinManager.reportPlaybackStopped(prevId, prevSession, prevPos)
+                JellyfinManager.reportPlaybackStopped(prevId, prevSession, prevPos, countedAsPlay = countedAsPlay)
             }
         }
 
@@ -164,7 +164,7 @@ object PlayerManager {
             if (countedAsPlay) {
                 SmartPlaylistEvaluator.recordTrackPlayed(prevId)
             }
-            JellyfinManager.reportPlaybackStopped(prevId, prevSession, finalPositionMs)
+            JellyfinManager.reportPlaybackStopped(prevId, prevSession, finalPositionMs, countedAsPlay = countedAsPlay)
         }
     }
 
@@ -211,6 +211,8 @@ object PlayerManager {
     var currentTrack by mutableStateOf<PlayingTrack?>(null)
         private set
     var isPlaying by mutableStateOf(false)
+        private set
+    var isOffline by mutableStateOf(false)
         private set
     var currentPositionMs by mutableLongStateOf(0L)
         private set
@@ -458,6 +460,7 @@ object PlayerManager {
         AppSettingsManager.init(appCtx)
         com.creed.music.playback.equalizer.AutoEqManager.init(appCtx)
 
+        registerNetworkObserver(appCtx)
         val desiredMb = AppSettingsManager.playbackCacheMb
         if (exoPlayer == null || activeCacheLimitMb != desiredMb) {
             buildOrRebuildPlayer(appCtx, desiredMb)
@@ -910,6 +913,46 @@ object PlayerManager {
         }.getOrDefault(false)
     }
 
+    fun isTrackAvailableForPlayback(trackId: UUID): Boolean {
+        if (!isOffline) return true
+        return DownloadManager.isDownloaded(trackId) || isTrackCachedInPlaybackCache(trackId)
+    }
+
+    private fun refreshNetworkState(appCtx: Context) {
+        val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        val hasInternet = caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        isOffline = !hasInternet
+    }
+
+    private var networkCallbackRegistered = false
+    private fun registerNetworkObserver(appCtx: Context) {
+        refreshNetworkState(appCtx)
+        if (networkCallbackRegistered) return
+        val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
+        runCatching {
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    isOffline = false
+                    scope.launch {
+                        JellyfinManager.flushOfflineScrobbles()
+                    }
+                }
+                override fun onLost(network: android.net.Network) {
+                    refreshNetworkState(appCtx)
+                }
+                override fun onCapabilitiesChanged(
+                    network: android.net.Network,
+                    networkCapabilities: android.net.NetworkCapabilities
+                ) {
+                    val hasInternet = networkCapabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    isOffline = !hasInternet
+                }
+            })
+            networkCallbackRegistered = true
+        }
+    }
+
     private fun beginCrossfade(
         nextIdx: Int,
         nextTrack: PlayingTrack,
@@ -1210,10 +1253,36 @@ object PlayerManager {
     fun playTracks(tracks: List<PlayingTrack>, startIndex: Int = 0, completedPrevious: Boolean = false) {
         val player = exoPlayer ?: return
         if (tracks.isEmpty() || startIndex !in tracks.indices) return
-        val track = tracks[startIndex]
+
+        val effectiveTracks: List<PlayingTrack>
+        val effectiveStartIndex: Int
+        if (isOffline) {
+            val requestedTrack = tracks[startIndex]
+            val playable = tracks.filter { isTrackAvailableForPlayback(it.id) }
+            if (playable.isEmpty()) {
+                appContext?.let {
+                    Toast.makeText(it, "No downloaded or cached tracks available offline", Toast.LENGTH_SHORT).show()
+                }
+                return
+            }
+            val directIdx = playable.indexOfFirst { it.id == requestedTrack.id }
+            effectiveTracks = playable
+            effectiveStartIndex = if (directIdx >= 0) {
+                directIdx
+            } else {
+                // Jump forward to the first available track at or after startIndex
+                val afterIds = tracks.drop(startIndex).map { it.id }.toSet()
+                playable.indexOfFirst { it.id in afterIds }.takeIf { it >= 0 } ?: 0
+            }
+        } else {
+            effectiveTracks = tracks
+            effectiveStartIndex = startIndex
+        }
+
+        val track = effectiveTracks[effectiveStartIndex]
         cancelActiveCrossfade()
-        queue = tracks
-        currentIndex = startIndex
+        queue = effectiveTracks
+        currentIndex = effectiveStartIndex
         currentTrack?.let { prev ->
             if (prev.id != track.id) {
                 NowPlayingHistory.record(
@@ -1245,10 +1314,10 @@ object PlayerManager {
         durationMs = 0L
 
         if (isAutoplayEnabled) {
-            val seedId = tracks.lastOrNull()?.id ?: track.id
+            val seedId = effectiveTracks.lastOrNull()?.id ?: track.id
             refreshAutoplayQueue(seedId)
         }
-        prewarmUpcomingCover(tracks, startIndex)
+        prewarmUpcomingCover(effectiveTracks, effectiveStartIndex)
         if (PcCastManager.isConnected) {
             PcCastManager.sendFullState(startPositionMs = 0L, autoPlay = true)
             updateLockScreenArtwork(track)
@@ -1282,14 +1351,14 @@ object PlayerManager {
             }
         } else {
             val mediaUri = resolveTrackUri(track) ?: return
-            if (AppSettingsManager.soundCheckEnabled && tracks.size > 1) {
+            if (AppSettingsManager.soundCheckEnabled && effectiveTracks.size > 1) {
                 scope.launch {
-                    JellyfinManager.prefetchNormalizationMultipliers(tracks.map { it.id })
+                    JellyfinManager.prefetchNormalizationMultipliers(effectiveTracks.map { it.id })
                 }
             }
             player.stop()
             player.clearMediaItems()
-            if (shouldUseFullQueueGapless(tracks)) {
+            if (shouldUseFullQueueGapless(effectiveTracks)) {
                 syncFullQueueToExoPlayer(keepCurrentPlayback = false)
             } else {
                 player.setMediaItem(buildMediaItem(track, mediaUri))
@@ -1365,9 +1434,9 @@ object PlayerManager {
         cancelActiveCrossfade()
         val player = exoPlayer
         when {
-            // 1. More tracks left in the active queue
-            currentIndex + 1 < queue.size -> {
-                val nextIdx = currentIndex + 1
+            // 1. More playable tracks left in the active queue
+            (currentIndex + 1 until queue.size).any { isTrackAvailableForPlayback(queue[it].id) } -> {
+                val nextIdx = (currentIndex + 1 until queue.size).first { isTrackAvailableForPlayback(queue[it].id) }
                 if (!PcCastManager.isConnected && player != null && player.mediaItemCount == queue.size && nextIdx in 0 until player.mediaItemCount) {
                     player.seekTo(nextIdx, 0L)
                     completeFullQueueGaplessTransition(nextIdx)
@@ -1420,7 +1489,9 @@ object PlayerManager {
         if (player.currentPosition > 3000L || queue.isEmpty()) {
             player.seekTo(0L)
         } else {
-            val prevIndex = if (currentIndex - 1 < 0) queue.lastIndex else currentIndex - 1
+            val prevIndex = ((currentIndex - 1 downTo 0) + (queue.lastIndex downTo currentIndex + 1))
+                .firstOrNull { isTrackAvailableForPlayback(queue[it].id) }
+                ?: if (currentIndex - 1 < 0) queue.lastIndex else currentIndex - 1
             playTracks(queue, prevIndex)
         }
     }

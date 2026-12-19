@@ -60,43 +60,22 @@ fun AlbumScreen(
     var albums by remember { mutableStateOf<List<JellyfinAlbum>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion) {
+    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion, DownloadManager.downloadedTracks.size) {
         if (downloadedOnly) {
-            albums = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val downloadedIds = DownloadManager.getDownloadedTrackIds().toSet()
-                if (downloadedIds.isEmpty()) return@withContext emptyList()
-                val dao = if (LibrarySyncManager.isReady()) LibrarySyncManager.dao() else null
-                if (dao != null) {
-                    val downloadedTracks = dao.getAllTracksOnce()
-                        .filter { runCatching { java.util.UUID.fromString(it.id) in downloadedIds }.getOrDefault(false) }
-                    val downloadedAlbumTitles = downloadedTracks
-                        .map { it.albumTitle.trim().lowercase() }
-                        .toSet()
-
-                    val matchedAlbums = dao.getAllAlbumsOnce()
-                        .filter { it.title.trim().lowercase() in downloadedAlbumTitles }
-                        .mapNotNull { entity ->
-                            val uuid = runCatching { java.util.UUID.fromString(entity.id) }.getOrNull() ?: return@mapNotNull null
-                            JellyfinAlbum(
-                                id = uuid,
-                                title = entity.title,
-                                artist = entity.artistName,
-                                imageUrl = entity.imageUrl,
-                                isExplicit = entity.isExplicit
-                            )
-                        }
-                        .sortedBy { it.title.lowercase() }
-
-                    if (matchedAlbums.isNotEmpty()) return@withContext matchedAlbums
+            albums = DownloadManager.downloadedTracks.values
+                .filter { !it.isVideo }
+                .groupBy { it.albumId?.toString() ?: it.albumTitle.ifBlank { "Single" }.lowercase() }
+                .mapNotNull { (_, tracks) ->
+                    val first = tracks.firstOrNull() ?: return@mapNotNull null
+                    JellyfinAlbum(
+                        id = first.albumId ?: first.id,
+                        title = first.albumTitle.ifBlank { "Single" },
+                        artist = formatArtistString(first.artist),
+                        imageUrl = first.imageUrl,
+                        isExplicit = tracks.any { it.isExplicit }
+                    )
                 }
-
-                val allAlbums = JellyfinManager.getAlbums(recentlyAdded = false)
-                val downloadedAlbumTitles = JellyfinManager.getAllSongs()
-                    .filter { it.id in downloadedIds }
-                    .map { it.albumTitle.trim().lowercase() }
-                    .toSet()
-                allAlbums.filter { it.title.trim().lowercase() in downloadedAlbumTitles }
-            }
+                .sortedBy { it.title.lowercase() }
         } else {
             albums = JellyfinManager.getAlbums(recentlyAdded = false)
         }
@@ -180,8 +159,12 @@ fun AlbumScreen(
                     val albumIds = filteredAlbums.map { it.id.toString() }.toSet()
                     val downloadedIds = if (downloadedOnly) DownloadManager.getDownloadedTrackIds().toSet() else emptySet()
                     val tracks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        val allSongs = JellyfinManager.getAllSongs()
-                        val matching = allSongs.filter { track ->
+                        val sourceSongs = if (downloadedOnly) {
+                            DownloadManager.downloadedTracks.values.filter { !it.isVideo }
+                        } else {
+                            JellyfinManager.getAllSongs()
+                        }
+                        val matching = sourceSongs.filter { track ->
                             val inAlbum = track.albumId?.toString() in albumIds ||
                                     filteredAlbums.any {
                                         it.title.equals(track.albumTitle, ignoreCase = true) &&

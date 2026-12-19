@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import android.content.res.Configuration
 import androidx.compose.ui.layout.ContentScale
@@ -59,9 +60,24 @@ fun MusicVideoScreen(
     var videos by remember { mutableStateOf<List<JellyfinMusicVideo>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion) {
-        val allVideos = JellyfinManager.getMusicVideos()
-        videos = if (downloadedOnly) allVideos.filter { DownloadManager.isDownloaded(it.id) } else allVideos
+    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion, DownloadManager.downloadedTracks.size) {
+        videos = if (downloadedOnly) {
+            DownloadManager.downloadedTracks.values
+                .filter { it.isVideo }
+                .map { t ->
+                    JellyfinMusicVideo(
+                        id = t.id,
+                        title = t.title,
+                        artist = t.artist,
+                        year = "",
+                        imageUrl = t.imageUrl,
+                        isExplicit = t.isExplicit
+                    )
+                }
+                .sortedBy { it.title.lowercase() }
+        } else {
+            JellyfinManager.getMusicVideos()
+        }
         isLoading = false
     }
 
@@ -220,10 +236,13 @@ private fun LibraryMusicVideoCard(
     val colors = AppTheme.colors
     val haptic = LocalHapticFeedback.current
     val formattedArtist = remember(video.artist) { formatArtistString(video.artist) }
+    val isUnavailableOffline = !PlayerManager.isTrackAvailableForPlayback(video.id)
 
     Column(
         modifier = modifier
+            .graphicsLayer(alpha = if (isUnavailableOffline) 0.38f else 1f)
             .combinedClickable(
+                enabled = !isUnavailableOffline,
                 onClick = onClick,
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)

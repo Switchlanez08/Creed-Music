@@ -69,11 +69,15 @@ fun PlaylistScreen(
         )
     }
 
-    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion, reloadTrigger) {
-        val allPlaylists = JellyfinManager.getPlaylists()
+    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion, reloadTrigger, DownloadManager.downloadedTracks.size) {
+        val allPlaylists = JellyfinManager.getPlaylists(forceNetwork = false)
         playlists = if (downloadedOnly) {
             allPlaylists.filter { pl ->
-                val tracks = JellyfinManager.getPlaylistDetails(pl.id)?.tracks.orEmpty()
+                val cachedDetail = LocalSnapshotCache.getOrFetch<JellyfinPlaylistDetail>(
+                    key = "playlist_detail_v3_${pl.id}",
+                    forceNetwork = false
+                ) { null }
+                val tracks = cachedDetail?.tracks.orEmpty()
                 tracks.isNotEmpty() && tracks.all { DownloadManager.isDownloaded(it.id) }
             }
         } else {

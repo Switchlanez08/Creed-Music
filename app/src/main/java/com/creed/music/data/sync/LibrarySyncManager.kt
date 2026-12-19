@@ -76,6 +76,7 @@ object LibrarySyncManager {
         isSyncing = true
 
         try {
+            if (!JellyfinManager.isCurrentServerReachable()) return@withContext
             val recentTracksDeferred = async { JellyfinManager.getAllSongs(limit = 50, recentlyAdded = true, forceNetwork = true) }
             val recentAlbumsDeferred = async { JellyfinManager.getAlbums(recentlyAdded = true, limit = 50, forceNetwork = true) }
             val playlistsDeferred = async { JellyfinManager.getPlaylists(forceNetwork = true) }
@@ -168,8 +169,18 @@ object LibrarySyncManager {
         isSyncing = true
 
         try {
+            if (!JellyfinManager.isCurrentServerReachable()) return@withContext
+
             // 1. Sync Artists & prune deleted/revoked ones (case-insensitive UUID match)
             val artists = JellyfinManager.getArtists(forceNetwork = true)
+            val tracks = JellyfinManager.getAllSongs(forceNetwork = true)
+            val albums = JellyfinManager.getAlbums(forceNetwork = true)
+
+            // Guard: never wipe the local Room cache if network requests failed or returned empty offline
+            if (artists.isEmpty() && albums.isEmpty() && tracks.isEmpty()) {
+                return@withContext
+            }
+
             val remoteArtistIds = artists.map { it.id.toString().lowercase() }.toSet()
             currentDao.getAllArtistsOnce()
                 .map { it.id }
@@ -182,8 +193,7 @@ object LibrarySyncManager {
                 )
             }
 
-            // 2. Fetch Tracks, prune deleted/revoked ones, and upsert current catalog
-            val tracks = JellyfinManager.getAllSongs(forceNetwork = true)
+            // 2. Prune deleted/revoked tracks, and upsert current catalog
             val remoteTrackIds = tracks.map { it.id.toString().lowercase() }.toSet()
             currentDao.getAllTracksOnce()
                 .map { it.id }
@@ -221,8 +231,7 @@ object LibrarySyncManager {
                 .map { it.albumTitle.lowercase().trim() }
                 .toSet()
 
-            // 3. Sync Albums, prune deleted/revoked ones, and preserve DateCreated order
-            val albums = JellyfinManager.getAlbums(forceNetwork = true)
+            // 3. Prune deleted/revoked albums, and preserve DateCreated order
             val recentOrderIds = JellyfinManager.getAlbums(recentlyAdded = true, limit = 50, forceNetwork = true)
                 .mapIndexed { idx, album -> album.id to (1_000_000L - idx) }
                 .toMap()
@@ -321,6 +330,8 @@ object LibrarySyncManager {
         }
     }
     suspend fun syncAllCaches() = withContext(Dispatchers.IO) {
+        if (!JellyfinManager.isCurrentServerReachable()) return@withContext
+
         var waitMs = 0
         while (isSyncing && waitMs < 5000) {
             kotlinx.coroutines.delay(100)

@@ -332,6 +332,11 @@ object JellyfinManager {
         }
     }
 
+    fun isCurrentServerReachable(timeoutMs: Int = 2000): Boolean {
+        val baseUrl = api?.baseUrl?.trimEnd('/') ?: return false
+        return isServerReachable(baseUrl, timeoutMs)
+    }
+
     private fun isServerReachable(baseUrl: String, timeoutMs: Int = 2500): Boolean {
         if (baseUrl.isBlank()) return false
         return runCatching {
@@ -531,6 +536,14 @@ object JellyfinManager {
         withContext(Dispatchers.IO) {
             audioDetailsCache[itemId]?.let { return@withContext it }
             readPersistedAudioDetails(itemId)?.let { return@withContext it }
+            DownloadManager.getOfflineTrack(itemId)?.let { offline ->
+                val details = offline.audioDetails
+                if (!details.isNullOrBlank()) {
+                    val pair = offline.losslessLabel to details
+                    audioDetailsCache[itemId] = pair
+                    return@withContext pair
+                }
+            }
 
             val currentApi = api ?: return@withContext null
             val currentUserId = userId ?: return@withContext null
@@ -1433,6 +1446,15 @@ object JellyfinManager {
 
     suspend fun getTrackLyrics(itemId: UUID): List<LyricLine> =
         withContext(Dispatchers.IO) {
+            DownloadManager.getOfflineLyrics(itemId)?.let { (raw, ext) ->
+                val offlineLines = when (ext) {
+                    "ttml" -> parseTtml(raw)
+                    "lrc" -> parseLrc(raw)
+                    else -> parseJellyfinLyricsJson(raw)
+                }
+                if (offlineLines.isNotEmpty()) return@withContext offlineLines
+            }
+
             val currentApi = api ?: return@withContext emptyList()
             val baseUrl = currentApi.baseUrl?.trimEnd('/') ?: return@withContext emptyList()
             val token = currentApi.accessToken ?: return@withContext emptyList()
@@ -1469,86 +1491,83 @@ object JellyfinManager {
                 }
                 val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 conn.disconnect()
+                parseJellyfinLyricsJson(body)
+            }.getOrDefault(emptyList())
+        }
 
-                val trimmed = body.trim()
-                if (trimmed.isEmpty()) return@runCatching emptyList()
+    private fun parseJellyfinLyricsJson(body: String): List<LyricLine> {
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        if (!trimmed.startsWith("{")) return parseLrc(trimmed)
 
-                if (!trimmed.startsWith("{")) {
-                    return@runCatching parseLrc(trimmed)
-                }
+        val root = org.json.JSONObject(trimmed)
+        val lyricsArray = root.optJSONArray("Lyrics") ?: return emptyList()
+        val parsed = mutableListOf<LyricLine>()
 
-                val root = org.json.JSONObject(trimmed)
-                val lyricsArray = root.optJSONArray("Lyrics") ?: return@runCatching emptyList()
-                val parsed = mutableListOf<LyricLine>()
+        for (i in 0 until lyricsArray.length()) {
+            val entry = lyricsArray.optJSONObject(i) ?: continue
+            if (!entry.has("Start") || entry.isNull("Start")) continue
+            val startTicks = entry.optLong("Start", -1L)
+            if (startTicks < 0L) continue
 
-                for (i in 0 until lyricsArray.length()) {
-                    val entry = lyricsArray.optJSONObject(i) ?: continue
-                    if (!entry.has("Start") || entry.isNull("Start")) continue
-                    val startTicks = entry.optLong("Start", -1L)
-                    if (startTicks < 0L) continue
+            val startMs = startTicks / 10_000L
+            val rawText = entry.optString("Text", "").trim()
+            if (rawText.isEmpty()) continue
 
-                    val startMs = startTicks / 10_000L
-                    val rawText = entry.optString("Text", "").trim()
-                    if (rawText.isEmpty()) continue
+            val cuesArray = entry.optJSONArray("Cues")
+            if (cuesArray != null && cuesArray.length() > 0) {
+                val cueWords = mutableListOf<com.creed.music.ui.screens.nowplaying.LyricWord>()
+                for (c in 0 until cuesArray.length()) {
+                    val cue = cuesArray.optJSONObject(c) ?: continue
+                    val posStart = cue.optInt("Position", -1)
+                    val posEnd = cue.optInt("EndPosition", -1)
+                    val cueStartTicks = cue.optLong("Start", -1L)
+                    val cueEndTicks = cue.optLong("End", -1L)
+                    if (posStart < 0 || posEnd <= posStart || posEnd > rawText.length || cueStartTicks < 0L) continue
 
-                    // 1. Check Jellyfin's native word-level Cues array (Enhanced LRC parsed by Jellyfin server)
-                    val cuesArray = entry.optJSONArray("Cues")
-                    if (cuesArray != null && cuesArray.length() > 0) {
-                        val cueWords = mutableListOf<com.creed.music.ui.screens.nowplaying.LyricWord>()
-                        for (c in 0 until cuesArray.length()) {
-                            val cue = cuesArray.optJSONObject(c) ?: continue
-                            val posStart = cue.optInt("Position", -1)
-                            val posEnd = cue.optInt("EndPosition", -1)
-                            val cueStartTicks = cue.optLong("Start", -1L)
-                            val cueEndTicks = cue.optLong("End", -1L)
-                            if (posStart < 0 || posEnd <= posStart || posEnd > rawText.length || cueStartTicks < 0L) continue
-
-                            // Include trailing whitespace up to the next cue so words join seamlessly
-                            var sliceEnd = posEnd
-                            while (sliceEnd < rawText.length && rawText[sliceEnd].isWhitespace()) {
-                                sliceEnd++
-                            }
-                            val wordText = rawText.substring(posStart, sliceEnd)
-                            val wStartMs = cueStartTicks / 10_000L
-                            val wEndMs = if (cueEndTicks > cueStartTicks) cueEndTicks / 10_000L else -1L
-                            if (wordText.isNotEmpty()) {
-                                cueWords += com.creed.music.ui.screens.nowplaying.LyricWord(
-                                    startMs = wStartMs,
-                                    text = wordText,
-                                    endMs = wEndMs
-                                )
-                            }
-                        }
-
-                        if (cueWords.isNotEmpty() && cueWords.joinToString("") { it.text } == rawText) {
-                            val lineStart = cueWords.first().startMs
-                            val lineEnd = cueWords.last().endMs.takeIf { it > lineStart } ?: Long.MAX_VALUE
-                            parsed += LyricLine(
-                                startMs = lineStart,
-                                text = rawText,
-                                words = cueWords,
-                                endMs = lineEnd
-                            )
-                            continue
-                        }
+                    var sliceEnd = posEnd
+                    while (sliceEnd < rawText.length && rawText[sliceEnd].isWhitespace()) {
+                        sliceEnd++
                     }
-
-                    // 2. Fallback: parse inline `<mm:ss.xx>` Enhanced LRC tags if present in Text
-                    val (cleanText, words) = parseEnhancedLrcWords(rawText, startMs)
-                    if (cleanText.isNotEmpty()) {
-                        val lineStart = words.firstOrNull()?.startMs ?: startMs
-                        val lineEnd = words.lastOrNull()?.endMs?.takeIf { it > lineStart } ?: Long.MAX_VALUE
-                        parsed += LyricLine(
-                            startMs = lineStart,
-                            text = cleanText,
-                            words = words,
-                            endMs = lineEnd
+                    val wordText = rawText.substring(posStart, sliceEnd)
+                    val wStartMs = cueStartTicks / 10_000L
+                    val wEndMs = if (cueEndTicks > cueStartTicks) cueEndTicks / 10_000L else -1L
+                    if (wordText.isNotEmpty()) {
+                        cueWords += com.creed.music.ui.screens.nowplaying.LyricWord(
+                            startMs = wStartMs,
+                            text = wordText,
+                            endMs = wEndMs
                         )
                     }
                 }
-                parsed.sortedBy { it.startMs }
-            }.getOrDefault(emptyList())
+
+                if (cueWords.isNotEmpty() && cueWords.joinToString("") { it.text } == rawText) {
+                    val lineStart = cueWords.first().startMs
+                    val lineEnd = cueWords.last().endMs.takeIf { it > lineStart } ?: Long.MAX_VALUE
+                    parsed += LyricLine(
+                        startMs = lineStart,
+                        text = rawText,
+                        words = cueWords,
+                        endMs = lineEnd
+                    )
+                    continue
+                }
+            }
+
+            val (cleanText, words) = parseEnhancedLrcWords(rawText, startMs)
+            if (cleanText.isNotEmpty()) {
+                val lineStart = words.firstOrNull()?.startMs ?: startMs
+                val lineEnd = words.lastOrNull()?.endMs?.takeIf { it > lineStart } ?: Long.MAX_VALUE
+                parsed += LyricLine(
+                    startMs = lineStart,
+                    text = cleanText,
+                    words = words,
+                    endMs = lineEnd
+                )
+            }
         }
+        return parsed.sortedBy { it.startMs }
+    }
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -5593,11 +5612,85 @@ object JellyfinManager {
         postSessionJson("/Sessions/Playing/Progress", body)
     }
 
+    private const val OFFLINE_SCROBBLES_KEY = "pending_offline_scrobbles_v1"
+
+    fun queueOfflineScrobble(itemId: UUID, playedAtUtcIso: String = java.time.Instant.now().toString()) {
+        val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) ?: return
+        synchronized(this) {
+            val arr = runCatching {
+                org.json.JSONArray(prefs.getString(OFFLINE_SCROBBLES_KEY, "[]"))
+            }.getOrElse { org.json.JSONArray() }
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("itemId", itemId.toString())
+                    put("playedAt", playedAtUtcIso)
+                }
+            )
+            prefs.edit { putString(OFFLINE_SCROBBLES_KEY, arr.toString()) }
+        }
+    }
+
+    suspend fun flushOfflineScrobbles() = withContext(Dispatchers.IO) {
+        val currentApi = api ?: return@withContext
+        val currentUserId = userId ?: return@withContext
+        val baseUrl = currentApi.baseUrl?.trimEnd('/') ?: return@withContext
+        val token = currentApi.accessToken ?: return@withContext
+        val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) ?: return@withContext
+
+        val raw = prefs.getString(OFFLINE_SCROBBLES_KEY, null) ?: return@withContext
+        val arr = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return@withContext
+        if (arr.length() == 0) return@withContext
+
+        val remaining = org.json.JSONArray()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val itemIdStr = obj.optString("itemId").takeIf { it.isNotBlank() } ?: continue
+            val playedAt = obj.optString("playedAt").takeIf { it.isNotBlank() }
+                ?: java.time.Instant.now().toString()
+
+            val ok = runCatching {
+                val encodedDate = java.net.URLEncoder.encode(playedAt, "UTF-8")
+                val conn = (java.net.URL("$baseUrl/Users/$currentUserId/PlayedItems/$itemIdStr?datePlayed=$encodedDate").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    val authHeader = buildMediaBrowserAuthHeader(token)
+                    setRequestProperty("X-Emby-Token", token)
+                    setRequestProperty("X-Emby-Authorization", authHeader)
+                    setRequestProperty("Authorization", authHeader)
+                    setRequestProperty("Accept", "application/json")
+                    doOutput = true
+                    setFixedLengthStreamingMode(0)
+                }
+                val code = conn.responseCode
+                conn.disconnect()
+                code in 200..299
+            }.getOrDefault(false)
+
+            if (!ok) {
+                remaining.put(obj)
+            }
+        }
+
+        synchronized(this) {
+            if (remaining.length() == 0) {
+                prefs.edit { remove(OFFLINE_SCROBBLES_KEY) }
+            } else {
+                prefs.edit { putString(OFFLINE_SCROBBLES_KEY, remaining.toString()) }
+            }
+        }
+    }
+
     suspend fun reportPlaybackStopped(
         itemId: UUID,
         playSessionId: String,
-        positionMs: Long
+        positionMs: Long,
+        countedAsPlay: Boolean = false
     ) = withContext(Dispatchers.IO) {
+        if (PlayerManager.isOffline || !isCurrentServerReachable(timeoutMs = 1500)) {
+            if (countedAsPlay) {
+                queueOfflineScrobble(itemId)
+            }
+            return@withContext
+        }
         val ticks = positionMs.coerceAtLeast(0L) * 10_000L
         val mediaSourceId = resolvedMediaSourceIds.remove(itemId) ?: itemId.toString().replace("-", "")
         val body = """

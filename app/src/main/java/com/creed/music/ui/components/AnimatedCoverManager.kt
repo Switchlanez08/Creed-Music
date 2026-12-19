@@ -30,6 +30,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
@@ -113,9 +114,10 @@ object AnimatedCoverManager {
                 StandaloneDatabaseProvider(appCtx)
             ).also { simpleCache = it }
         }
+        val upstreamFactory = DefaultDataSource.Factory(appCtx, DefaultHttpDataSource.Factory())
         return CacheDataSource.Factory()
             .setCache(cache)
-            .setUpstreamDataSourceFactory(DefaultHttpDataSource.Factory())
+            .setUpstreamDataSourceFactory(upstreamFactory)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 
@@ -142,8 +144,20 @@ object AnimatedCoverManager {
 
     suspend fun resolveMotionCoverUrl(imageUrl: String?): String? {
         if (imageUrl.isNullOrBlank()) return null
+
+        val offlineMatch = Regex("([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}|[a-fA-F0-9]{32})")
+            .find(imageUrl)?.groupValues?.getOrNull(1)
+        if (offlineMatch != null) {
+            val offlineFile = DownloadManager.getOfflineMotionCoverFile(offlineMatch)
+            if (offlineFile != null) {
+                return Uri.fromFile(offlineFile).toString()
+            }
+        }
+
         val itemId = Regex("/Items/([a-fA-F0-9\\-]{32,36})/Images/", RegexOption.IGNORE_CASE)
-            .find(imageUrl)?.groupValues?.getOrNull(1) ?: return null
+            .find(imageUrl)?.groupValues?.getOrNull(1)
+            ?: offlineMatch
+            ?: return null
 
         val baseUrl = JellyfinManager.api?.baseUrl?.trimEnd('/') ?: return null
         val candidateUrl = "$baseUrl/MotionCover/$itemId"
@@ -188,7 +202,14 @@ fun SingleAnimatedCover(
     var firstFrameRendered by remember(imageUrl) { mutableStateOf(false) }
 
     val restrictData = AppSettingsManager.shouldRestrictBackgroundData(context)
-    val animatedArtOn = AppSettingsManager.animatedArtEnabled && !restrictData
+    val hasOfflineMotion = remember(imageUrl) {
+        val id = imageUrl?.let {
+            Regex("([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}|[a-fA-F0-9]{32})")
+                .find(it)?.groupValues?.getOrNull(1)
+        }
+        id != null && DownloadManager.getOfflineMotionCoverFile(id) != null
+    }
+    val animatedArtOn = AppSettingsManager.animatedArtEnabled && (!restrictData || hasOfflineMotion)
     val reduceMotion = AppSettingsManager.reduceNowPlayingMotion
     val isNowPlaying = ownerId.startsWith("now_playing")
     val isActivePlayback = animatedArtOn && (!AnimatedCoverManager.isNowPlayingOpen || isNowPlaying)

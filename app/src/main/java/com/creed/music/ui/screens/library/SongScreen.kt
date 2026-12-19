@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -61,34 +62,11 @@ fun SongScreen(
     var songs by remember { mutableStateOf<List<PlayingTrack>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion) {
+    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion, DownloadManager.downloadedTracks.size) {
         if (downloadedOnly) {
-            songs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val downloadedIds = DownloadManager.getDownloadedTrackIds().toSet()
-                if (downloadedIds.isEmpty()) return@withContext emptyList()
-                val dao = if (LibrarySyncManager.isReady()) LibrarySyncManager.dao() else null
-                val localTracks = dao?.getAllTracksOnce()
-                    ?.filter { runCatching { java.util.UUID.fromString(it.id) in downloadedIds }.getOrDefault(false) }
-                    ?.mapNotNull { entity ->
-                        val uuid = runCatching { java.util.UUID.fromString(entity.id) }.getOrNull() ?: return@mapNotNull null
-                        PlayingTrack(
-                            id = uuid,
-                            title = entity.title,
-                            artist = entity.artist,
-                            albumTitle = entity.albumTitle,
-                            imageUrl = entity.imageUrl,
-                            isLossless = entity.isLossless,
-                            losslessLabel = entity.losslessLabel,
-                            isExplicit = entity.isExplicit
-                        )
-                    }
-                    ?.sortedBy { it.title.lowercase() }
-                    .orEmpty()
-
-                localTracks.ifEmpty {
-                    JellyfinManager.getAllSongs().filter { it.id in downloadedIds }
-                }
-            }
+            songs = DownloadManager.downloadedTracks.values
+                .filter { !it.isVideo }
+                .sortedBy { it.title.lowercase() }
         } else {
             songs = JellyfinManager.getAllSongs()
         }
@@ -308,12 +286,15 @@ fun LibrarySongRow(
 ) {
     val colors = AppTheme.colors
     val haptic = LocalHapticFeedback.current
+    val isUnavailableOffline = !PlayerManager.isTrackAvailableForPlayback(track.id)
 
     SwipeableSongRow(track = track) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer(alpha = if (isUnavailableOffline) 0.38f else 1f)
                 .combinedClickable(
+                    enabled = !isUnavailableOffline,
                     onClick = onClick,
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)

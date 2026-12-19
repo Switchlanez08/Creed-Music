@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import android.content.res.Configuration
 import androidx.compose.ui.layout.ContentScale
@@ -836,10 +837,13 @@ private fun GenreMusicVideoCard(
 ) {
     val colors = AppTheme.colors
     val haptic = LocalHapticFeedback.current
+    val isUnavailableOffline = !PlayerManager.isTrackAvailableForPlayback(video.id)
     Column(
         modifier = Modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(245.dp))
+            .graphicsLayer(alpha = if (isUnavailableOffline) 0.38f else 1f)
             .combinedClickable(
+                enabled = !isUnavailableOffline,
                 onClick = {
                     PlayerManager.playTracks(
                         listOf(

@@ -70,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -147,11 +148,46 @@ fun AlbumDetailScreen(
         }
     }
 
-    LaunchedEffect(albumId, LibrarySyncManager.syncVersion) {
+    LaunchedEffect(albumId, LibrarySyncManager.syncVersion, DownloadManager.downloadedTracks.size) {
         if (albumId != null) {
-            // 0. Instant cached snapshot OR local Room database tracklist (0ms)
-            val cached = JellyfinManager.getAlbumDetails(albumId, forceNetwork = false)
+            val offlineAlbumTracks = DownloadManager.downloadedTracks.values
+                .filter { !it.isVideo && (it.albumId == albumId || it.id == albumId || (albumTitle.isNotBlank() && it.albumTitle.equals(albumTitle, ignoreCase = true))) }
+                .sortedWith(compareBy({ it.discNumber }, { it.trackNumber }, { it.title }))
+
+            val offlineFallbackDetail = if (offlineAlbumTracks.isNotEmpty()) {
+                val first = offlineAlbumTracks.first()
+                JellyfinAlbumDetail(
+                    id = albumId,
+                    title = first.albumTitle.ifBlank { albumTitle },
+                    artistName = formatArtistString(first.artist).ifBlank { artistName },
+                    artistId = null,
+                    genreAndYear = "Music",
+                    isLossless = offlineAlbumTracks.any { it.isLossless },
+                    losslessLabel = offlineAlbumTracks.firstOrNull { it.losslessLabel != null }?.losslessLabel,
+                    isExplicit = offlineAlbumTracks.any { it.isExplicit },
+                    description = "",
+                    imageUrl = first.imageUrl ?: imageUrl,
+                    summaryText = "${offlineAlbumTracks.size} ${if (offlineAlbumTracks.size == 1) "song" else "songs"}",
+                    tracks = offlineAlbumTracks.mapIndexed { idx, t ->
+                        JellyfinTrack(
+                            id = t.id,
+                            discNumber = t.discNumber,
+                            trackNumber = if (t.trackNumber > 0) t.trackNumber else (idx + 1),
+                            title = t.title,
+                            artist = t.artist,
+                            isLossless = t.isLossless,
+                            losslessLabel = t.losslessLabel,
+                            isExplicit = t.isExplicit
+                        )
+                    }
+                )
+            } else null
+
+            // 0. Instant offline saved album metadata, cached snapshot, Room DB, or downloaded tracks (0ms)
+            val cached = DownloadManager.getOfflineAlbumDetail(albumId)
+                ?: JellyfinManager.getAlbumDetails(albumId, forceNetwork = false)
                 ?: JellyfinManager.getInstantLocalAlbumDetail(albumId)
+                ?: offlineFallbackDetail
 
             if (cached != null) {
                 detail = cached
@@ -168,7 +204,7 @@ fun AlbumDetailScreen(
                 }
             }
 
-            // 2. Background Full Refresh: Resolves Hi-Res Lossless / MediaSources, Description, Copyright, Videos & More
+            // 2. Background Full Refresh when online
             val fresh = JellyfinManager.getAlbumDetails(albumId, forceNetwork = true)
             if (fresh != null) {
                 detail = fresh
@@ -176,7 +212,6 @@ fun AlbumDetailScreen(
             }
             isLoading = false
         }
-
     }
 
     val displayTitle = detail?.title ?: albumTitle
@@ -193,15 +228,20 @@ fun AlbumDetailScreen(
     }
 
     val playableTracks = displayTracks.map { track ->
+        val offlineTrack = DownloadManager.getOfflineTrack(track.id)
         PlayingTrack(
             id = track.id,
             title = track.title,
             artist = track.artist,
             albumTitle = displayTitle,
-            imageUrl = displayImageUrl,
+            albumId = detail?.id ?: albumId ?: offlineTrack?.albumId,
+            discNumber = track.discNumber,
+            trackNumber = track.trackNumber,
+            imageUrl = offlineTrack?.imageUrl ?: displayImageUrl,
             isLossless = track.isLossless,
             isExplicit = track.isExplicit,
-            losslessLabel = track.losslessLabel
+            losslessLabel = track.losslessLabel,
+            audioDetails = offlineTrack?.audioDetails
         )
     }
 
@@ -1357,6 +1397,7 @@ fun AlbumDetailScreen(
     ) {
         val colors = AppTheme.colors
         val haptic = LocalHapticFeedback.current
+        val isUnavailableOffline = trackId != null && !PlayerManager.isTrackAvailableForPlayback(trackId)
         val showArtistsSubtitle = trackArtist.isNotBlank() &&
                 !trackArtist.equals(albumArtist, ignoreCase = true)
         val formattedArtists = remember(trackArtist) {
@@ -1365,7 +1406,9 @@ fun AlbumDetailScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer(alpha = if (isUnavailableOffline) 0.38f else 1f)
                 .combinedClickable(
+                    enabled = !isUnavailableOffline,
                     onClick = onClick,
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)

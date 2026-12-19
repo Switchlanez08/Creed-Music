@@ -109,12 +109,18 @@ fun MainScreen() {
             com.creed.music.LibrarySyncManager.isReady() && com.creed.music.LibrarySyncManager.dao().getAllAlbumsOnce().isEmpty()
         }
 
-        if (!hasCompletedInitialSync || isLocalDbEmpty) {
-            com.creed.music.LibrarySyncManager.syncAllCaches()
-            prefs.edit().putBoolean("initial_full_sync_done", true).apply()
-        } else {
-            kotlinx.coroutines.delay(1500.milliseconds)
-            com.creed.music.LibrarySyncManager.syncSmartStartup()
+        val serverReachable = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.creed.music.JellyfinManager.isCurrentServerReachable()
+        }
+        if (serverReachable) {
+            com.creed.music.JellyfinManager.flushOfflineScrobbles()
+            if (!hasCompletedInitialSync || isLocalDbEmpty) {
+                com.creed.music.LibrarySyncManager.syncAllCaches()
+                prefs.edit().putBoolean("initial_full_sync_done", true).apply()
+            } else {
+                kotlinx.coroutines.delay(1500.milliseconds)
+                com.creed.music.LibrarySyncManager.syncSmartStartup()
+            }
         }
     }
 
@@ -516,7 +522,8 @@ fun MainScreen() {
                                                 onPlaylistClick = { playlist ->
                                                     detailStack.add(
                                                         DetailDestination.Playlist(
-                                                            playlist
+                                                            playlist = playlist,
+                                                            downloadedOnly = true
                                                         )
                                                     )
                                                 },
@@ -527,10 +534,11 @@ fun MainScreen() {
                                                 onArtistClick = { artist ->
                                                     detailStack.add(
                                                         DetailDestination.Artist(
-                                                            SelectedArtist(
+                                                            artist = SelectedArtist(
                                                                 id = artist.id,
                                                                 name = artist.name
-                                                            )
+                                                            ),
+                                                            downloadedOnly = true
                                                         )
                                                     )
                                                 },
@@ -541,12 +549,13 @@ fun MainScreen() {
                                                 onAlbumClick = { album ->
                                                     detailStack.add(
                                                         DetailDestination.Album(
-                                                            SelectedAlbum(
+                                                            album = SelectedAlbum(
                                                                 id = album.id,
                                                                 title = album.title,
                                                                 artist = album.artist,
                                                                 imageUrl = album.imageUrl
-                                                            )
+                                                            ),
+                                                            downloadedOnly = true
                                                         )
                                                     )
                                                 },
@@ -665,6 +674,7 @@ fun MainScreen() {
                             ) {
                                 PlaylistDetailScreen(
                                     playlist = destination.playlist,
+                                    downloadedOnly = destination.downloadedOnly,
                                     onBackClick = popTop,
                                     onArtistClick = { artistName, artistId ->
                                         detailStack.add(
@@ -681,6 +691,7 @@ fun MainScreen() {
                                 artistId = destination.artist.id,
                                 artistName = destination.artist.name,
                                 bannerColor = destination.artist.bannerColor,
+                                downloadedOnly = destination.downloadedOnly,
                                 onBackClick = popTop,
                                 onAlbumClick = { album ->
                                     detailStack.add(
@@ -721,6 +732,7 @@ fun MainScreen() {
                                     artistName = destination.album.artist,
                                     imageUrl = destination.album.imageUrl,
                                     coverColor = destination.album.coverColor,
+                                    downloadedOnly = destination.downloadedOnly,
                                     onBackClick = popTop,
                                     onArtistClick = { artistName, artistId ->
                                         detailStack.add(
