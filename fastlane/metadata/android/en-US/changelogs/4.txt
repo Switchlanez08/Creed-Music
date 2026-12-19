@@ -1,0 +1,5 @@
+- Save full song and album metadata, synced lyrics, and optional animated covers for offline playback
+- Load Downloaded screens instantaneously from local storage without network requests
+- Preserve local library and snapshot caches across force-stops while offline
+- Grey out uncached tracks when disconnected and auto-skip unavailable songs during playback
+- Queue offline listens and automatically submit scrobbles when reconnecting
