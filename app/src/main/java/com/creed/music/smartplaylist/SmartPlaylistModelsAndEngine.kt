@@ -321,6 +321,22 @@ object SmartPlaylistEvaluator {
         getTrackMetaMap()
     }
 
+    suspend fun recordTrackFavorite(trackId: UUID, isFavorite: Boolean) {
+        fetchLock.withLock {
+            val currentSnap = snapshot
+                ?: LocalSnapshotCache.read<MetaSnapshot>(META_KEY, MetaSnapshot::class.java)
+                ?: return@withLock
+            val key = trackId.toString().lowercase()
+            val existing = currentSnap.tracks[key] ?: return@withLock
+            val updatedTracks = currentSnap.tracks.toMutableMap().apply {
+                put(key, existing.copy(isFavorite = isFavorite))
+            }
+            val updatedSnap = currentSnap.copy(tracks = updatedTracks)
+            snapshot = updatedSnap
+            LocalSnapshotCache.write(META_KEY, updatedSnap)
+        }
+    }
+
     suspend fun recordTrackPlayed(trackId: UUID, playedAtEpochMs: Long = System.currentTimeMillis()) {
         fetchLock.withLock {
             val currentSnap = snapshot
@@ -339,6 +355,7 @@ object SmartPlaylistEvaluator {
             snapshot = updatedSnap
             LocalSnapshotCache.write(META_KEY, updatedSnap)
         }
+        LibrarySyncManager.notifyPlaylistsChanged()
     }
 
     private fun triggerBackgroundMetaRefresh(version: Int) {
@@ -508,11 +525,33 @@ object SmartPlaylistEvaluator {
         val downloadedIds = DownloadManager.getDownloadedTrackIds().map { it.toString().lowercase() }.toSet()
 
         val activeNodes = pruneEmptyNodes(config.nodes)
-        val remoteMetaMap = if (needsRemoteMeta(activeNodes, config.sortBy)) {
+        val hasRichRoomMeta = localTracks.any {
+            it.year > 0 || it.dateCreatedEpoch > 0L || it.genresText.isNotEmpty() || it.tagsText.isNotEmpty() || it.playCount > 0
+        }
+        val remoteMetaMap = if (!hasRichRoomMeta && needsRemoteMeta(activeNodes, config.sortBy)) {
             getTrackMetaMap().also { check(it.isNotEmpty()) { "Couldn't load song details" } }
         } else {
             snapshot?.tracks.orEmpty()
         }
+
+        fun resolveYear(t: TrackEntity): Int? =
+            t.year.takeIf { it > 0 } ?: remoteMetaMap[t.id.lowercase()]?.year
+        fun resolvePremiere(t: TrackEntity): Long =
+            if (t.premiereDateEpoch > 0L) t.premiereDateEpoch else (remoteMetaMap[t.id.lowercase()]?.premiereDateEpoch ?: 0L)
+        fun resolveCreated(t: TrackEntity): Long =
+            if (t.dateCreatedEpoch > 0L) t.dateCreatedEpoch else (remoteMetaMap[t.id.lowercase()]?.dateCreatedEpoch ?: 0L)
+        fun resolveLastPlayed(t: TrackEntity): Long =
+            if (t.lastPlayedEpoch > 0L) t.lastPlayedEpoch else (remoteMetaMap[t.id.lowercase()]?.lastPlayedEpoch ?: 0L)
+        fun resolvePlayCount(t: TrackEntity): Int =
+            maxOf(t.playCount, remoteMetaMap[t.id.lowercase()]?.playCount ?: 0)
+        fun resolveDuration(t: TrackEntity): Long =
+            if (t.durationTicks > 0L) t.durationTicks else (remoteMetaMap[t.id.lowercase()]?.durationTicks ?: 0L)
+        fun resolveGenres(t: TrackEntity): String =
+            t.genresText.ifBlank { remoteMetaMap[t.id.lowercase()]?.genresText.orEmpty() }
+        fun resolveTags(t: TrackEntity): List<String> =
+            if (t.tagsText.isNotBlank()) t.tagsText.split("||").filter { it.isNotBlank() }
+            else remoteMetaMap[t.id.lowercase()]?.tags.orEmpty()
+
         val matched = if (activeNodes.isEmpty()) {
             allTracks
         } else {
@@ -520,19 +559,19 @@ object SmartPlaylistEvaluator {
                 val key = track.id.lowercase()
                 val remote = remoteMetaMap[key]
                 val uuid = runCatching { UUID.fromString(track.id) }.getOrNull()
-                val isFav = (remote?.isFavorite == true) ||
-                        track.isFavorite ||
+                val isFav = track.isFavorite ||
+                        (remote?.isFavorite == true) ||
                         (uuid != null && JellyfinManager.isTrackFavorite(uuid))
 
                 val ctx = TrackEvalContext(
                     track = track,
-                    albumYear = remote?.year,
-                    premiereDateEpoch = remote?.premiereDateEpoch ?: 0L,
-                    dateCreatedEpoch = remote?.dateCreatedEpoch ?: 0L,
-                    lastPlayedEpoch = remote?.lastPlayedEpoch ?: 0L,
-                    playCount = remote?.playCount ?: 0,
-                    albumGenresText = remote?.genresText.orEmpty(),
-                    tags = remote?.tags.orEmpty(),
+                    albumYear = resolveYear(track),
+                    premiereDateEpoch = resolvePremiere(track),
+                    dateCreatedEpoch = resolveCreated(track),
+                    lastPlayedEpoch = resolveLastPlayed(track),
+                    playCount = resolvePlayCount(track),
+                    albumGenresText = resolveGenres(track),
+                    tags = resolveTags(track),
                     isDownloaded = key in downloadedIds,
                     isFavorite = isFav
                 )
@@ -544,37 +583,29 @@ object SmartPlaylistEvaluator {
             SmartSortBy.RANDOM -> matched.shuffled()
             SmartSortBy.TOP_TRACKS -> matched.sortedWith(
                 compareBy(
-                    { extractTopTrackRank(remoteMetaMap[it.id.lowercase()]?.tags.orEmpty()) ?: Int.MAX_VALUE },
+                    { extractTopTrackRank(resolveTags(it)) ?: Int.MAX_VALUE },
                     { it.title.lowercase() }
                 )
             )
-            SmartSortBy.RECENTLY_ADDED -> matched.sortedByDescending {
-                remoteMetaMap[it.id.lowercase()]?.dateCreatedEpoch ?: 0L
-            }
+            SmartSortBy.RECENTLY_ADDED -> matched.sortedByDescending { resolveCreated(it) }
             SmartSortBy.OLDEST_ADDED -> matched.sortedBy {
-                remoteMetaMap[it.id.lowercase()]?.dateCreatedEpoch ?: Long.MAX_VALUE
+                resolveCreated(it).let { ts -> if (ts > 0L) ts else Long.MAX_VALUE }
             }
-            SmartSortBy.MOST_PLAYED -> matched.sortedByDescending {
-                remoteMetaMap[it.id.lowercase()]?.playCount ?: 0
-            }
-            SmartSortBy.LEAST_PLAYED -> matched.sortedBy {
-                remoteMetaMap[it.id.lowercase()]?.playCount ?: 0
-            }
-            SmartSortBy.RECENTLY_PLAYED -> matched.sortedByDescending {
-                remoteMetaMap[it.id.lowercase()]?.lastPlayedEpoch ?: 0L
-            }
+            SmartSortBy.MOST_PLAYED -> matched.sortedByDescending { resolvePlayCount(it) }
+            SmartSortBy.LEAST_PLAYED -> matched.sortedBy { resolvePlayCount(it) }
+            SmartSortBy.RECENTLY_PLAYED -> matched.sortedByDescending { resolveLastPlayed(it) }
             SmartSortBy.FAVORITE_DATE -> matched.sortedWith(
                 compareByDescending<TrackEntity> {
                     val key = it.id.lowercase()
                     val uuid = runCatching { UUID.fromString(it.id) }.getOrNull()
-                    (remoteMetaMap[key]?.isFavorite == true) || it.isFavorite || (uuid != null && JellyfinManager.isTrackFavorite(uuid))
+                    it.isFavorite || (remoteMetaMap[key]?.isFavorite == true) || (uuid != null && JellyfinManager.isTrackFavorite(uuid))
                 }.thenByDescending {
-                    remoteMetaMap[it.id.lowercase()]?.dateCreatedEpoch ?: 0L
+                    val uuid = runCatching { UUID.fromString(it.id) }.getOrNull()
+                    val favTs = if (uuid != null) JellyfinManager.getFavoriteTimestamp(uuid) else 0L
+                    if (favTs > 0L) favTs else resolveCreated(it)
                 }
             )
-            SmartSortBy.DURATION -> matched.sortedByDescending {
-                remoteMetaMap[it.id.lowercase()]?.durationTicks ?: 0L
-            }
+            SmartSortBy.DURATION -> matched.sortedByDescending { resolveDuration(it) }
             SmartSortBy.TRACK_NUMBER -> matched.sortedWith(
                 compareBy({ it.discNumber }, { it.trackNumber }, { it.title.lowercase() })
             )
@@ -758,10 +789,14 @@ object SmartPlaylistEvaluator {
                     t.isLossless || t.losslessLabel?.contains("Lossless", ignoreCase = true) == true -> "Lossless"
                     else -> "Lossy"
                 }
-                val isMatch = if (target.equals("Lossless", ignoreCase = true)) {
-                    actual == "Lossless" || actual == "Hi-Res Lossless"
-                } else {
-                    actual.equals(target, ignoreCase = true)
+                val isMatch = when {
+                    target.equals("Lossless", ignoreCase = true) ->
+                        actual == "Lossless" || actual == "Hi-Res Lossless"
+                    target.equals("Lossy", ignoreCase = true) ||
+                            target.equals("High Quality", ignoreCase = true) ||
+                            target.equals("High Efficiency", ignoreCase = true) ->
+                        actual == "Lossy"
+                    else -> actual.equals(target, ignoreCase = true)
                 }
                 if (rule.operator == SmartRuleOperator.IS_NOT) !isMatch else isMatch
             }
@@ -773,9 +808,10 @@ object SmartPlaylistEvaluator {
         val parts = clean.split(":", " ").map { it.trim() }.filter { it.isNotEmpty() }
         val amount = parts.getOrNull(0)?.toLongOrNull() ?: return null
         if (amount <= 0L) return null
-        val unit = parts.getOrNull(1)?.lowercase() ?: "years"
+        val unit = parts.getOrNull(1)?.lowercase() ?: "days"
         val now = java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC)
         val cutoff = when {
+            unit.startsWith("hour") -> now.minusHours(amount)
             unit.startsWith("day") -> now.minusDays(amount)
             unit.startsWith("week") -> now.minusWeeks(amount)
             unit.startsWith("month") -> now.minusMonths(amount)

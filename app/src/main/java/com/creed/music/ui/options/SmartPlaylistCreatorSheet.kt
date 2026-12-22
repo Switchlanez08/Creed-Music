@@ -28,10 +28,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -362,13 +368,26 @@ fun SmartPlaylistCreatorSheet(
                         .forEach { add("GENRE:$it") }
                 }
             }
+            val hasCustomCover = selectedImageUri != null ||
+                    customImageUrl.isNotBlank() ||
+                    !initialImageUrl.isNullOrBlank()
+            val resolvedCoverUri = selectedImageUri ?: if (existingPlaylistId == null && !hasCustomCover) {
+                withContext(Dispatchers.Default) {
+                    generateWrappedPlaylistCoverUri(
+                        context = context,
+                        title = name.trim()
+                    )
+                }
+            } else {
+                null
+            }
             val created = JellyfinManager.createOrUpdateUserPlaylist(
                 context = context,
                 existingId = existingPlaylistId,
                 name = name.trim(),
                 description = description.trim(),
                 tags = tags,
-                coverUri = selectedImageUri,
+                coverUri = resolvedCoverUri,
                 coverUrl = customImageUrl.takeIf { it.isNotBlank() },
                 smartConfig = currentConfig,
                 autoDownload = autoDownloadEnabled
@@ -387,8 +406,44 @@ fun SmartPlaylistCreatorSheet(
         }
     }
 
+    val formSnapshot: List<Any?> = listOf(
+        name, description, selectedImageUri, customImageUrl,
+        tagTpfy, tagMood, tagSars,
+        tagArtistEnabled, tagArtistName, tagGenreEnabled, selectedGenres,
+        autoDownloadEnabled, isSmartEnabled, rootMatchMode, ruleNodes, limitCount, sortBy
+    )
+    val originalSnapshot = remember { formSnapshot }
+    var showDiscardDialog by remember { mutableStateOf(false) }
+    val requestDismiss: () -> Unit = {
+        if (!isSaving) {
+            if (formSnapshot != originalSnapshot) showDiscardDialog = true else onDismiss()
+        }
+    }
+
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            containerColor = colors.surfaceGrouped,
+            title = { Text("Discard changes?", color = colors.ink, fontWeight = FontWeight.Bold) },
+            text = { Text("Your changes to this playlist won't be saved.", color = colors.softInk) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDiscardDialog = false
+                    onDismiss()
+                }) {
+                    Text("Discard", color = colors.accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardDialog = false }) {
+                    Text("Keep editing", color = colors.softInk)
+                }
+            }
+        )
+    }
+
     Dialog(
-        onDismissRequest = { if (!isSaving) onDismiss() },
+        onDismissRequest = requestDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
@@ -396,6 +451,8 @@ fun SmartPlaylistCreatorSheet(
     ) {
         val dialogView = LocalView.current
         val isDark = colors.isOledDark
+        val hideStatusBar = AppSettingsManager.hideStatusBar
+        val cameraCutoutPadding = AppSettingsManager.cameraCutoutPadding
         SideEffect {
             val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
             if (dialogWindow != null) {
@@ -406,10 +463,35 @@ fun SmartPlaylistCreatorSheet(
                 dialogWindow.statusBarColor = android.graphics.Color.TRANSPARENT
                 @Suppress("DEPRECATION")
                 dialogWindow.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    dialogWindow.attributes = dialogWindow.attributes.apply {
+                        layoutInDisplayCutoutMode =
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                            } else {
+                                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                            }
+                    }
+                }
                 val insetsController = WindowCompat.getInsetsController(dialogWindow, dialogView)
                 insetsController.isAppearanceLightStatusBars = !isDark
                 insetsController.isAppearanceLightNavigationBars = !isDark
+                insetsController.systemBarsBehavior =
+                    androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (hideStatusBar) {
+                    insetsController.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                } else {
+                    insetsController.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                }
             }
+        }
+        val dialogCutoutTop = if (hideStatusBar && cameraCutoutPadding) {
+            maxOf(
+                WindowInsets.displayCutout.asPaddingValues().calculateTopPadding(),
+                24.dp
+            )
+        } else {
+            0.dp
         }
         Surface(
             color = DsBlack,
@@ -418,24 +500,25 @@ fun SmartPlaylistCreatorSheet(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .then(
+                        if (hideStatusBar) Modifier.padding(top = dialogCutoutTop)
+                        else Modifier.statusBarsPadding()
+                    )
             ) {
-                // Top bar: Cancel | title | Create
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .padding(horizontal = 10.dp)
-                ) {
+                // Top bar: Cancel | title | Done
+                Box(modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 10.dp)) {
+                    val canSave = name.trim().isNotEmpty() && !isSaving
                     Text(
                         text = "Cancel",
                         fontSize = 17.sp,
-                        color = DsWhite,
+                        color = colors.accent,
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = !isSaving) { onDismiss() }
-                            .padding(horizontal = 6.dp, vertical = 12.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = !isSaving) { requestDismiss() }
+                            .padding(horizontal = 8.dp, vertical = 12.dp)
                     )
                     Text(
                         text = if (existingPlaylistId != null) "Edit Playlist" else "New Playlist",
@@ -444,34 +527,30 @@ fun SmartPlaylistCreatorSheet(
                         color = DsWhite,
                         modifier = Modifier.align(Alignment.Center)
                     )
-                    if (isSaving) {
-                        CircularProgressIndicator(
-                            color = DsWhite,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 6.dp)
-                                .size(22.dp)
-                        )
-                    } else {
-                        val canSave = name.trim().isNotEmpty()
-                        Text(
-                            text = if (existingPlaylistId != null) "Done" else "Create",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (canSave) DsWhite else DsGray,
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(enabled = canSave) { onSave() }
-                                .padding(horizontal = 6.dp, vertical = 12.dp)
-                        )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .clip(CircleShape)
+                            .clickable(enabled = canSave) { onSave() }
+                            .padding(horizontal = 8.dp, vertical = 12.dp)
+                    ) {
+                        if (isSaving) {
+                            CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                        } else {
+                            Text(
+                                text = if (existingPlaylistId != null) "Done" else "Create",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (canSave) colors.accent else colors.faintInk
+                            )
+                        }
                     }
                 }
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(28.dp),
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxWidth().weight(1f)
                 ) {
                     // 1. Cover + name + description (no card)
                     item(key = "card_meta") {
@@ -484,7 +563,7 @@ fun SmartPlaylistCreatorSheet(
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(216.dp)
+                                        .size(248.dp)
                                         .then(
                                             if (hasCoverImage) {
                                                 Modifier.shadow(elevation = 12.dp, shape = RoundedCornerShape(12.dp))
@@ -521,34 +600,24 @@ fun SmartPlaylistCreatorSheet(
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
-                                        else -> {
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                                    contentDescription = null,
-                                                    tint = DsGray,
-                                                    modifier = Modifier.size(56.dp)
-                                                )
-                                                Spacer(modifier = Modifier.height(10.dp))
-                                                Text(text = "Add Cover", fontSize = 13.sp, color = DsGray2)
-                                            }
-                                        }
+                                        else -> Unit
                                     }
                                     // Camera badge
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .align(Alignment.BottomEnd)
+                                            .align(if (hasCoverImage) Alignment.BottomEnd else Alignment.Center)
                                             .padding(10.dp)
-                                            .size(44.dp)
+                                            .size(if (hasCoverImage) 36.dp else 64.dp)
                                             .clip(CircleShape)
-                                            .background(DsWhite)
+                                            .background(DsField)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.CameraAlt,
+                                        PackableIcon(
+                                            iconKey = "action_camera",
                                             contentDescription = "Edit Cover",
-                                            tint = DsBlack,
-                                            modifier = Modifier.size(22.dp)
+                                            tint = colors.accent,
+                                            fallbackVector = Icons.Filled.CameraAlt,
+                                            modifier = Modifier.size(if (hasCoverImage) 18.dp else 30.dp)
                                         )
                                     }
                                 }
@@ -560,7 +629,7 @@ fun SmartPlaylistCreatorSheet(
                                 ) {
                                     DropdownMenuItem(
                                         leadingIcon = {
-                                            Icon(Icons.Filled.Image, contentDescription = null, tint = DsWhite, modifier = Modifier.size(20.dp))
+                                            PackableIcon(iconKey = "action_image", contentDescription = null, tint = DsWhite, fallbackVector = Icons.Filled.Image, modifier = Modifier.size(20.dp))
                                         },
                                         text = { Text("Choose Photo", color = DsWhite, fontSize = 17.sp) },
                                         modifier = Modifier.height(44.dp),
@@ -572,7 +641,7 @@ fun SmartPlaylistCreatorSheet(
                                     HorizontalDivider(color = DsStroke, thickness = 0.7.dp)
                                     DropdownMenuItem(
                                         leadingIcon = {
-                                            Icon(Icons.Filled.Link, contentDescription = null, tint = DsWhite, modifier = Modifier.size(20.dp))
+                                            PackableIcon(iconKey = "action_link", contentDescription = null, tint = DsWhite, fallbackVector = Icons.Filled.Link, modifier = Modifier.size(20.dp))
                                         },
                                         text = { Text("Image URL", color = DsWhite, fontSize = 17.sp) },
                                         modifier = Modifier.height(44.dp),
@@ -583,7 +652,7 @@ fun SmartPlaylistCreatorSheet(
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(24.dp))
+                            Spacer(modifier = Modifier.height(20.dp))
                             val nameFieldState = rememberTextFieldState(name)
                             LaunchedEffect(nameFieldState) {
                                 snapshotFlow { nameFieldState.text.toString() }.collectLatest { name = it }
@@ -592,7 +661,7 @@ fun SmartPlaylistCreatorSheet(
                                 state = nameFieldState,
                                 lineLimits = TextFieldLineLimits.SingleLine,
                                 textStyle = TextStyle(
-                                    fontSize = 28.sp,
+                                    fontSize = 22.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = DsWhite,
                                     textAlign = TextAlign.Center
@@ -608,7 +677,7 @@ fun SmartPlaylistCreatorSheet(
                                         if (nameFieldState.text.isEmpty()) {
                                             Text(
                                                 text = "Playlist Name",
-                                                fontSize = 28.sp,
+                                                fontSize = 22.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = DsGray,
                                                 textAlign = TextAlign.Center
@@ -620,6 +689,7 @@ fun SmartPlaylistCreatorSheet(
                                 modifier = Modifier.fillMaxWidth()
                             )
 
+                            HorizontalDivider(color = DsDivider, thickness = 0.7.dp)
                             val descFieldState = rememberTextFieldState(description)
                             LaunchedEffect(descFieldState) {
                                 snapshotFlow { descFieldState.text.toString() }.collectLatest { description = it }
@@ -639,7 +709,7 @@ fun SmartPlaylistCreatorSheet(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(36.dp)
+                                            .heightIn(min = 36.dp)
                                     ) {
                                         if (descFieldState.text.isEmpty()) {
                                             Text(
@@ -654,39 +724,264 @@ fun SmartPlaylistCreatorSheet(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            HorizontalDivider(color = DsDivider, thickness = 0.7.dp)
                         }
                     }
-                    // 2. Show on
-                    item(key = "card_tags") {
+                    // 3. Smart playlist toggle, rules, limit
+                    item(key = "card_smart_rules") {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            SectionLabel(text = "SHOW ON", modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(DsCard)
-                                    .padding(14.dp)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
                             ) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    TagSelectPill(
+                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                        Text(
+                                            text = "Smart Playlist",
+                                            fontSize = 17.sp,
+                                            color = DsWhite
+                                        )
+                                        Text(
+                                            text = if (isSmartEnabled) "Songs are picked by your rules"
+                                            else "You add songs yourself",
+                                            fontSize = 13.sp,
+                                            color = DsGray,
+                                            modifier = Modifier.padding(top = 2.dp)
+                                        )
+                                    }
+                                    Switch(
+                                        checked = isSmartEnabled,
+                                        onCheckedChange = { isSmartEnabled = it },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = Color.White,
+                                            checkedTrackColor = Color(0xFF34C759),
+                                            checkedBorderColor = Color.Transparent,
+                                            uncheckedThumbColor = DsGray2,
+                                            uncheckedTrackColor = DsField,
+                                            uncheckedBorderColor = Color.Transparent
+                                        )
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(
+                                visible = isSmartEnabled,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(modifier = Modifier.height(28.dp))
+                                    if (ruleNodes.size > 1) {
+                                        MatchModeHeader(
+                                            mode = rootMatchMode,
+                                            onModeChange = { rootMatchMode = it },
+                                            modifier = Modifier.padding(start = 16.dp, bottom = 10.dp)
+                                        )
+                                    }
+                                    ruleNodes.forEachIndexed { idx, node ->
+                                        androidx.compose.runtime.key(node.id) {
+                                            if (idx > 0) Spacer(modifier = Modifier.height(10.dp))
+                                            when (node) {
+                                                is SmartRuleNode.Rule -> {
+                                                    SmartRuleRow(
+                                                        rule = node,
+                                                        autocompleteIndex = autocompleteIndex,
+                                                        canRemove = ruleNodes.size > 1,
+                                                        onUpdate = { updated ->
+                                                            ruleNodes = ruleNodes.map { if (it.id == node.id) updated else it }
+                                                        },
+                                                        onRemove = {
+                                                            ruleNodes = ruleNodes.filterNot { it.id == node.id }
+                                                        }
+                                                    )
+                                                }
+                                                is SmartRuleNode.Group -> {
+                                                    SmartRuleGroupCard(
+                                                        group = node,
+                                                        autocompleteIndex = autocompleteIndex,
+                                                        onUpdateGroup = { updatedGroup ->
+                                                            ruleNodes = ruleNodes.map { if (it.id == node.id) updatedGroup else it }
+                                                        },
+                                                        onRemoveGroup = {
+                                                            ruleNodes = ruleNodes.filterNot { it.id == node.id }
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(DsCard)
+                                    ) {
+                                        ListActionRow(
+                                            icon = Icons.Filled.AddCircleOutline,
+                                            label = "Add Rule",
+                                            onClick = { ruleNodes = ruleNodes + SmartRuleNode.Rule() }
+                                        )
+                                        HorizontalDivider(
+                                            color = DsDivider,
+                                            thickness = 0.7.dp,
+                                            modifier = Modifier.padding(start = 50.dp)
+                                        )
+                                        ListActionRow(
+                                            icon = Icons.Filled.AddCircleOutline,
+                                            label = "Add group (mix all and any)",
+                                            onClick = { ruleNodes = ruleNodes + SmartRuleNode.Group() }
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(28.dp))
+                                    // Limit & Selected by
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(DsCard)
+                                            .padding(horizontal = 16.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(52.dp)
+                                        ) {
+                                            Text("Limit to", fontSize = 17.sp, color = DsWhite)
+                                            val presetLimits = listOf(
+                                                25 to "25 songs",
+                                                50 to "50 songs",
+                                                100 to "100 songs",
+                                                null to "All matching"
+                                            )
+                                            val allOptions = presetLimits.map { it.second } + "Custom…"
+                                            val currentLimitLabel = when (val c = limitCount) {
+                                                null -> "All matching"
+                                                1 -> "1 song"
+                                                else -> "$c songs"
+                                            }
+                                            InlineSelectorPill(
+                                                currentLabel = currentLimitLabel,
+                                                options = allOptions,
+                                                onSelectIndex = { idx ->
+                                                    if (idx < presetLimits.size) {
+                                                        limitCount = presetLimits[idx].first
+                                                    } else {
+                                                        showCustomLimitDialog = true
+                                                    }
+                                                },
+                                                variant = SelectorVariant.VALUE
+                                            )
+                                        }
+                                        HorizontalDivider(color = DsDivider, thickness = 0.7.dp)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(52.dp)
+                                        ) {
+                                            Text("Sort by", fontSize = 17.sp, color = DsWhite)
+                                            val sorts = SmartSortBy.entries
+                                            InlineSelectorPill(
+                                                currentLabel = sortBy.label,
+                                                options = sorts.map { it.label },
+                                                onSelectIndex = { sortBy = sorts[it] },
+                                                variant = SelectorVariant.VALUE
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(28.dp))
+                                    val count = matchedTracksPreview?.size
+                                    SectionTitle("Songs")
+                                    Text(
+                                        text = when {
+                                            previewFailed -> "Can't preview matches"
+                                            isEvaluatingPreview || count == null -> "Finding songs…"
+                                            count == 0 -> "No songs match these rules"
+                                            else -> "$count ${if (count == 1) "song" else "songs"} matching"
+                                        },
+                                        fontSize = 13.sp,
+                                        color = DsGray2,
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    )
+                                    matchedTracksPreview.orEmpty().take(5).forEach { track ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth().height(60.dp)
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(DsField)
+                                            ) {
+                                                if (track.imageUrl != null) {
+                                                    StaticOriginalImage(
+                                                        imageUrl = track.imageUrl,
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                } else {
+                                                    PackableIcon(
+                                                        iconKey = "lib_playlists",
+                                                        contentDescription = null,
+                                                        tint = DsGray,
+                                                        fallbackVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = track.title,
+                                                fontSize = 16.sp,
+                                                color = DsWhite,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(start = 12.dp)
+                                            )
+                                        }
+                                        HorizontalDivider(color = DsDivider, thickness = 0.7.dp, modifier = Modifier.padding(start = 60.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // 2. Show on
+                    item(key = "card_tags") {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            SectionTitle("Show On")
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(DsCard)
+                                    .padding(horizontal = 14.dp)
+                            ) {
+                                Column {
+                                    TagRow(
                                         label = "Top Picks",
                                         selected = tagTpfy,
                                         onClick = { tagTpfy = !tagTpfy }
                                     )
-                                    TagSelectPill(
+                                    TagRow(
                                         label = "Mood",
                                         selected = tagMood,
                                         onClick = { tagMood = !tagMood }
                                     )
-                                    TagSelectPill(
+                                    TagRow(
                                         label = "Stations",
                                         selected = tagSars,
                                         onClick = { tagSars = !tagSars }
                                     )
-                                    TagSelectPill(
+                                    TagRow(
                                         label = "Artist Page",
                                         selected = tagArtistEnabled,
                                         onClick = {
@@ -703,7 +998,7 @@ fun SmartPlaylistCreatorSheet(
                                             }
                                         }
                                     )
-                                    TagSelectPill(
+                                    TagRow(
                                         label = "Genre",
                                         selected = tagGenreEnabled,
                                         onClick = {
@@ -729,11 +1024,26 @@ fun SmartPlaylistCreatorSheet(
                                 ) {
                                     Column(modifier = Modifier.padding(top = 12.dp)) {
                                         if (autocompleteIndex.genres.isNotEmpty()) {
+                                            var genreQuery by remember { mutableStateOf("") }
+                                            CompactInput(
+                                                value = genreQuery,
+                                                onValueChange = { genreQuery = it },
+                                                placeholder = "Search genres",
+                                                containerColor = DsField
+                                            )
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            val query = genreQuery.trim()
+                                            val others = autocompleteIndex.genres.filter { genre ->
+                                                selectedGenres.none { it.equals(genre, ignoreCase = true) } &&
+                                                        genre.contains(query, ignoreCase = true)
+                                            }
+                                            val shownOthers = others.take(10)
                                             FlowRow(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                autocompleteIndex.genres.forEach { genreName ->
+                                                // Selected genres always stay visible, even while searching
+                                                (selectedGenres + shownOthers).forEach { genreName ->
                                                     val isChecked = selectedGenres.any { it.equals(genreName, ignoreCase = true) }
                                                     TagSelectPill(
                                                         label = genreName,
@@ -747,6 +1057,16 @@ fun SmartPlaylistCreatorSheet(
                                                         }
                                                     )
                                                 }
+                                            }
+                                            val hidden = others.size - shownOthers.size
+                                            if (hidden > 0 || others.isEmpty() && query.isNotEmpty()) {
+                                                Text(
+                                                    text = if (hidden > 0) "$hidden more. Search to find them."
+                                                    else "No other genres match.",
+                                                    fontSize = 13.sp,
+                                                    color = DsGray,
+                                                    modifier = Modifier.padding(top = 8.dp)
+                                                )
                                             }
                                         } else {
                                             Text(
@@ -814,8 +1134,8 @@ fun SmartPlaylistCreatorSheet(
                                 checked = autoDownloadEnabled,
                                 onCheckedChange = { autoDownloadEnabled = it },
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = DsBlack,
-                                    checkedTrackColor = DsWhite,
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = Color(0xFF34C759),
                                     checkedBorderColor = Color.Transparent,
                                     uncheckedThumbColor = DsGray2,
                                     uncheckedTrackColor = DsField,
@@ -824,237 +1144,8 @@ fun SmartPlaylistCreatorSheet(
                             )
                         }
                     }
-                    // 3. Smart playlist toggle, rules, limit
-                    item(key = "card_smart_rules") {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(DsCard)
-                                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                        Text(
-                                            text = "Smart Playlist",
-                                            fontSize = 17.sp,
-                                            color = DsWhite
-                                        )
-                                        val count = matchedTracksPreview?.size
-                                        Text(
-                                            text = when {
-                                                !isSmartEnabled -> "Manual playlist (add songs anytime)"
-                                                previewFailed -> "Unable to preview matches"
-                                                count == null -> "Calculating matches…"
-                                                else -> "$count ${if (count == 1) "song" else "songs"} matching"
-                                            },
-                                            fontSize = 13.sp,
-                                            color = DsGray,
-                                            modifier = Modifier.padding(top = 2.dp)
-                                        )
-                                    }
-                                    Switch(
-                                        checked = isSmartEnabled,
-                                        onCheckedChange = { isSmartEnabled = it },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = DsBlack,
-                                            checkedTrackColor = DsWhite,
-                                            checkedBorderColor = Color.Transparent,
-                                            uncheckedThumbColor = DsGray2,
-                                            uncheckedTrackColor = DsField,
-                                            uncheckedBorderColor = Color.Transparent
-                                        )
-                                    )
-                                }
-                                // Live matching artwork strip
-                                val previewItems = matchedTracksPreview.orEmpty().take(8)
-                                AnimatedVisibility(
-                                    visible = isSmartEnabled && previewItems.isNotEmpty(),
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut()
-                                ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 12.dp)
-                                            .horizontalScroll(rememberScrollState())
-                                    ) {
-                                        previewItems.forEach { track ->
-                                            Column(modifier = Modifier.width(52.dp)) {
-                                                Box(
-                                                    contentAlignment = Alignment.Center,
-                                                    modifier = Modifier
-                                                        .size(52.dp)
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(DsField)
-                                                ) {
-                                                    if (track.imageUrl != null) {
-                                                        StaticOriginalImage(
-                                                            imageUrl = track.imageUrl,
-                                                            contentDescription = track.title,
-                                                            contentScale = ContentScale.Crop,
-                                                            modifier = Modifier.fillMaxSize()
-                                                        )
-                                                    } else {
-                                                        Icon(
-                                                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                                            contentDescription = null,
-                                                            tint = DsGray,
-                                                            modifier = Modifier.size(20.dp)
-                                                        )
-                                                    }
-                                                }
-                                                Text(
-                                                    text = track.title,
-                                                    fontSize = 10.sp,
-                                                    color = DsGray,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.padding(top = 3.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            AnimatedVisibility(
-                                visible = isSmartEnabled,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut()
-                            ) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    Spacer(modifier = Modifier.height(28.dp))
-                                    MatchModeHeader(
-                                        mode = rootMatchMode,
-                                        onModeChange = { rootMatchMode = it },
-                                        modifier = Modifier.padding(start = 16.dp, bottom = 10.dp)
-                                    )
-                                    ruleNodes.forEachIndexed { idx, node ->
-                                        androidx.compose.runtime.key(node.id) {
-                                            if (idx > 0) Spacer(modifier = Modifier.height(10.dp))
-                                            when (node) {
-                                                is SmartRuleNode.Rule -> {
-                                                    SmartRuleRow(
-                                                        rule = node,
-                                                        autocompleteIndex = autocompleteIndex,
-                                                        canRemove = ruleNodes.size > 1,
-                                                        onUpdate = { updated ->
-                                                            ruleNodes = ruleNodes.map { if (it.id == node.id) updated else it }
-                                                        },
-                                                        onRemove = {
-                                                            ruleNodes = ruleNodes.filterNot { it.id == node.id }
-                                                        }
-                                                    )
-                                                }
-                                                is SmartRuleNode.Group -> {
-                                                    SmartRuleGroupCard(
-                                                        group = node,
-                                                        autocompleteIndex = autocompleteIndex,
-                                                        onUpdateGroup = { updatedGroup ->
-                                                            ruleNodes = ruleNodes.map { if (it.id == node.id) updatedGroup else it }
-                                                        },
-                                                        onRemoveGroup = {
-                                                            ruleNodes = ruleNodes.filterNot { it.id == node.id }
-                                                        }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(DsCard)
-                                    ) {
-                                        ListActionRow(
-                                            icon = Icons.Filled.AddCircleOutline,
-                                            label = "Add Rule",
-                                            onClick = { ruleNodes = ruleNodes + SmartRuleNode.Rule() }
-                                        )
-                                        HorizontalDivider(
-                                            color = DsDivider,
-                                            thickness = 0.7.dp,
-                                            modifier = Modifier.padding(start = 50.dp)
-                                        )
-                                        ListActionRow(
-                                            icon = Icons.Filled.AddCircleOutline,
-                                            label = "Add Rule Group",
-                                            onClick = { ruleNodes = ruleNodes + SmartRuleNode.Group() }
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(28.dp))
-                                    // Limit & Selected by
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(DsCard)
-                                            .padding(horizontal = 16.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(52.dp)
-                                        ) {
-                                            Text("Limit to", fontSize = 17.sp, color = DsWhite)
-                                            val presetLimits = listOf(
-                                                25 to "25 songs",
-                                                50 to "50 songs",
-                                                100 to "100 songs",
-                                                null to "All matching"
-                                            )
-                                            val allOptions = presetLimits.map { it.second } + "Custom…"
-                                            val currentLimitLabel = when (val c = limitCount) {
-                                                null -> "All matching"
-                                                1 -> "1 song"
-                                                else -> "$c songs"
-                                            }
-                                            InlineSelectorPill(
-                                                currentLabel = currentLimitLabel,
-                                                options = allOptions,
-                                                onSelectIndex = { idx ->
-                                                    if (idx < presetLimits.size) {
-                                                        limitCount = presetLimits[idx].first
-                                                    } else {
-                                                        showCustomLimitDialog = true
-                                                    }
-                                                },
-                                                variant = SelectorVariant.VALUE
-                                            )
-                                        }
-                                        HorizontalDivider(color = DsDivider, thickness = 0.7.dp)
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(52.dp)
-                                        ) {
-                                            Text("Sort by", fontSize = 17.sp, color = DsWhite)
-                                            val sorts = SmartSortBy.entries
-                                            InlineSelectorPill(
-                                                currentLabel = sortBy.label,
-                                                options = sorts.map { it.label },
-                                                onSelectIndex = { sortBy = sorts[it] },
-                                                variant = SelectorVariant.VALUE
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
+
             }
         }
     }
@@ -1102,14 +1193,14 @@ private fun MatchModeHeader(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier
     ) {
-        SectionLabel("MATCH")
+        SectionLabel("Match")
         InlineSelectorPill(
             currentLabel = mode.label,
             options = SmartMatchMode.entries.map { it.label },
             onSelectIndex = { onModeChange(SmartMatchMode.entries[it]) },
             variant = SelectorVariant.COMPACT
         )
-        SectionLabel("OF THE FOLLOWING")
+        SectionLabel("of the following")
     }
 }
 
@@ -1188,12 +1279,13 @@ private fun RemoveCircleButton(onClick: () -> Unit, description: String) {
             modifier = Modifier
                 .size(24.dp)
                 .clip(CircleShape)
-                .background(DsWhite)
+                .background(Color(0xFFFF3B30))
         ) {
-            Icon(
-                imageVector = Icons.Filled.Remove,
+            PackableIcon(
+                iconKey = "action_remove",
                 contentDescription = description,
-                tint = DsBlack,
+                tint = Color.White,
+                fallbackVector = Icons.Filled.Remove,
                 modifier = Modifier.size(14.dp)
             )
         }
@@ -1441,17 +1533,19 @@ private fun CompactInput(
                     innerTextField()
                 }
                 if (textFieldState.text.isNotEmpty()) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
+                    PackableIcon(
+                        iconKey = "nav_close",
                         contentDescription = "Clear",
                         tint = DsGray,
+                        fallbackVector = Icons.Filled.Close,
                         modifier = Modifier
-                            .size(18.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .clickable {
                                 textFieldState.clearText()
                                 onValueChange("")
                             }
+                            .padding(9.dp)
                     )
                 }
             }
@@ -1531,10 +1625,11 @@ private fun InlineSelectorPill(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Icon(
-                imageVector = if (isValue) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
+            PackableIcon(
+                iconKey = if (isValue) "nav_chevron_right" else "nav_chevron_down",
                 contentDescription = null,
                 tint = DsGray2,
+                fallbackVector = if (isValue) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
                 modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
             )
         }
@@ -1554,10 +1649,11 @@ private fun InlineSelectorPill(
                     text = { Text(option, color = DsWhite, fontSize = 17.sp) },
                     trailingIcon = if (option == currentLabel) {
                         {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
+                            PackableIcon(
+                                iconKey = "action_check",
                                 contentDescription = null,
                                 tint = DsWhite,
+                                fallbackVector = Icons.Filled.Check,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1578,6 +1674,7 @@ private fun InlineSelectorPill(
 
 @Composable
 private fun ListActionRow(
+    iconKey: String = "action_add",
     icon: ImageVector,
     label: String,
     onClick: () -> Unit
@@ -1591,9 +1688,40 @@ private fun ListActionRow(
             .clickable { onClick() }
             .padding(horizontal = 16.dp)
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = DsWhite, modifier = Modifier.size(22.dp))
-        Text(text = label, fontSize = 17.sp, color = DsWhite)
+        PackableIcon(iconKey = iconKey, contentDescription = null, tint = AppTheme.colors.accent, fallbackVector = icon, modifier = Modifier.size(22.dp))
+        Text(text = label, fontSize = 17.sp, color = AppTheme.colors.accent)
     }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text = text,
+        fontSize = 20.sp,
+        fontWeight = FontWeight.Bold,
+        color = DsWhite,
+        modifier = Modifier.padding(bottom = 8.dp)
+    )
+}
+
+@Composable
+private fun TagRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().height(48.dp).clickable { onClick() }
+    ) {
+        Text(text = label, fontSize = 17.sp, color = DsWhite, modifier = Modifier.weight(1f))
+        if (selected) {
+            PackableIcon(
+                iconKey = "action_check",
+                contentDescription = "Selected",
+                tint = AppTheme.colors.accent,
+                fallbackVector = Icons.Filled.Check,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+    HorizontalDivider(color = DsDivider, thickness = 0.7.dp)
 }
 
 @Composable
@@ -1614,10 +1742,11 @@ private fun TagSelectPill(
             .padding(horizontal = 16.dp)
     ) {
         if (selected) {
-            Icon(
-                imageVector = Icons.Filled.Check,
+            PackableIcon(
+                iconKey = "action_check",
                 contentDescription = null,
                 tint = DsBlack,
+                fallbackVector = Icons.Filled.Check,
                 modifier = Modifier.size(14.dp)
             )
         }
@@ -1628,3 +1757,84 @@ private fun TagSelectPill(
         )
     }
 }
+
+private fun generateWrappedPlaylistCoverUri(
+    context: android.content.Context,
+    title: String,
+    sizePx: Int = 1000
+): Uri? = runCatching {
+    val cleanTitle = title.trim().ifEmpty { "Playlist" }
+    val hash = kotlin.math.abs(cleanTitle.hashCode())
+    val tabs = com.creed.music.wrapped.model.WrappedTab.entries
+    val palette = com.creed.music.wrapped.media.replayGradientColorsFor(
+        tabs[hash % tabs.size],
+        java.time.LocalDate.of(2026, (hash % 12) + 1, 1)
+    ).map { color ->
+        android.graphics.Color.argb(
+            (color.alpha * 255f).toInt().coerceIn(0, 255),
+            (color.red * 255f).toInt().coerceIn(0, 255),
+            (color.green * 255f).toInt().coerceIn(0, 255),
+            (color.blue * 255f).toInt().coerceIn(0, 255)
+        )
+    }.toIntArray()
+
+    val gradientColors = when {
+        palette.size >= 2 -> palette
+        palette.size == 1 -> intArrayOf(palette[0], android.graphics.Color.BLACK)
+        else -> intArrayOf(0xFFFFB800.toInt(), 0xFFFF7B1C.toInt(), 0xFF9C1F22.toInt())
+    }
+
+    val bitmap = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+
+    val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        shader = android.graphics.LinearGradient(
+            0f, 0f, sizePx.toFloat(), sizePx.toFloat(),
+            gradientColors,
+            null,
+            android.graphics.Shader.TileMode.CLAMP
+        )
+    }
+    canvas.drawRect(0f, 0f, sizePx.toFloat(), sizePx.toFloat(), bgPaint)
+
+    val scrimPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        shader = android.graphics.LinearGradient(
+            0f, sizePx * 0.35f, 0f, sizePx.toFloat(),
+            0x00000000,
+            0x44000000,
+            android.graphics.Shader.TileMode.CLAMP
+        )
+    }
+    canvas.drawRect(0f, 0f, sizePx.toFloat(), sizePx.toFloat(), scrimPaint)
+
+    val textSizePx = when {
+        cleanTitle.length <= 10 -> sizePx * 0.135f
+        cleanTitle.length <= 22 -> sizePx * 0.105f
+        else -> sizePx * 0.082f
+    }
+    val textPaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textSize = textSizePx
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        letterSpacing = -0.03f
+    }
+    val padPx = (sizePx * 0.09f).toInt()
+    val layout = android.text.StaticLayout.Builder
+        .obtain(cleanTitle, 0, cleanTitle.length, textPaint, (sizePx - padPx * 2).coerceAtLeast(1))
+        .setAlignment(android.text.Layout.Alignment.ALIGN_NORMAL)
+        .setLineSpacing(0f, 1.02f)
+        .setMaxLines(4)
+        .build()
+
+    canvas.save()
+    canvas.translate(padPx.toFloat(), (sizePx - layout.height) * 0.5f)
+    layout.draw(canvas)
+    canvas.restore()
+
+    val outFile = java.io.File(context.cacheDir, "playlist_cover_${System.currentTimeMillis()}.jpg")
+    outFile.outputStream().use { stream ->
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, stream)
+    }
+    bitmap.recycle()
+    Uri.fromFile(outFile)
+}.getOrNull()
