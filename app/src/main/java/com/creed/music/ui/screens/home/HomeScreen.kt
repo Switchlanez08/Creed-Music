@@ -46,6 +46,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -86,12 +87,23 @@ fun HomeScreen(
     onAlbumClick: (JellyfinAlbum) -> Unit = {},
     onGenreClick: (String) -> Unit = {},
     onSettingsClick: () -> Unit = {},
-    onAccountClick: () -> Unit = {}
+    onAccountClick: () -> Unit = {},
+    onWrappedStoriesClick: () -> Unit = {},
+    onYearlyHighlightClick: (year: Int) -> Unit = {},
+    onMonthlyHighlightClick: (year: Int, month: Int) -> Unit = { _, _ -> },
+    onReplayPlaylistClick: (com.creed.music.wrapped.model.WrappedTab, String, Int, Int) -> Unit = { _, _, _, _ -> }
 ) {
     var topPicks by remember { mutableStateOf<List<JellyfinHomeTopPick>>(emptyList()) }
     var recommendedPlaylists by remember { mutableStateOf<List<JellyfinHomeTopPick>>(emptyList()) }
     var recentlyPlayed by remember { mutableStateOf<List<JellyfinAlbum>>(emptyList()) }
+    var favoriteAlbums by remember { mutableStateOf<List<JellyfinAlbum>>(emptyList()) }
+    var favoritePlaylists by remember { mutableStateOf<List<JellyfinPlaylist>>(emptyList()) }
     var stations by remember { mutableStateOf<List<JellyfinPlaylist>>(emptyList()) }
+
+    LaunchedEffect(JellyfinManager.favoriteVersion, LibrarySyncManager.syncVersion) {
+        favoriteAlbums = JellyfinManager.getFavoriteAlbums()
+        favoritePlaylists = JellyfinManager.getFavoritePlaylists()
+    }
     var moods by remember { mutableStateOf<List<JellyfinPlaylist>>(emptyList()) }
     var moreLikeSection by remember { mutableStateOf<JellyfinMoreLikeSection?>(null) }
     var secondMoreLikeSection by remember { mutableStateOf<JellyfinMoreLikeSection?>(null) }
@@ -101,6 +113,8 @@ fun HomeScreen(
     var secondGenreSection by remember { mutableStateOf<JellyfinHomeGenreSection?>(null) }
     var decadeSection by remember { mutableStateOf<JellyfinDecadeSection?>(null) }
     var secondDecadeSection by remember { mutableStateOf<JellyfinDecadeSection?>(null) }
+    var replayYearStats by remember { mutableStateOf<com.creed.music.wrapped.model.WrappedStats?>(null) }
+    var replayAllTimeStats by remember { mutableStateOf<com.creed.music.wrapped.model.WrappedStats?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var activeGridTitle by remember { mutableStateOf<String?>(null) }
     var activeGridAlbums by remember { mutableStateOf<List<JellyfinAlbum>>(emptyList()) }
@@ -163,6 +177,37 @@ fun HomeScreen(
             }
             secondGenreSection = secondGenreJob.await()
             secondDecadeSection = secondDecadeJob.await()
+
+            launch {
+                val nowDate = java.time.LocalDate.now()
+                val targetReplayYear = if (nowDate.monthValue == 1 && nowDate.dayOfMonth <= 15) {
+                    nowDate.year - 1
+                } else {
+                    nowDate.year
+                }
+                replayYearStats = JellyfinManager.getWrappedStats(
+                    period = "year",
+                    year = targetReplayYear,
+                    month = nowDate.monthValue,
+                    forceNetwork = false
+                ) ?: JellyfinManager.getWrappedStats(
+                    period = "year",
+                    year = targetReplayYear,
+                    month = nowDate.monthValue,
+                    forceNetwork = true
+                )
+                replayAllTimeStats = JellyfinManager.getWrappedStats(
+                    period = "all",
+                    year = nowDate.year,
+                    month = nowDate.monthValue,
+                    forceNetwork = false
+                ) ?: JellyfinManager.getWrappedStats(
+                    period = "all",
+                    year = nowDate.year,
+                    month = nowDate.monthValue,
+                    forceNetwork = true
+                )
+            }
 
             // Refresh Recently Played & both More Like shelves once on app launch
             launch {
@@ -259,39 +304,119 @@ fun HomeScreen(
                         modifier = Modifier.padding(start = 16.dp, end = 64.dp, top = 16.dp, bottom = 10.dp)
                     )
                 }
-                // 1. Top Picks for You
-                if (topPicks.isNotEmpty()) {
-                    item(key = "section_top_picks", contentType = "top_picks_row") {
-                    Column(modifier = Modifier.padding(top = 6.dp)) {
-                                Text(
-                                    text = "Top Picks for You",
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight(900),
-                                    color = colors.ink,
-                                    modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
-                                )
+                val nowDate = java.time.LocalDate.now()
+                val dayOfMonth = nowDate.dayOfMonth
+                val prevMonthDate = nowDate.minusMonths(1)
+                val prevMonthName = prevMonthDate.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
 
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            items(topPicks, key = { "top_pick_${it.id}" }) { pick ->
-                                        val playlistObj = JellyfinPlaylist(
-                                            id = pick.id,
-                                            title = pick.title,
-                                            songCount = pick.songCount,
-                                            imageUrl = pick.imageUrl
-                                        )
-                                        TopPickCard(
-                                            pick = pick,
-                                            onClick = { onPlaylistClick(playlistObj) },
-                                            onLongClick = { PlaylistMenuManager.open(playlistObj) }
+                val showMonthlyInTopPicks = dayOfMonth in 1..5
+                val showMonthlyInReplay = true
+
+                val isLastWeekOfNov = nowDate.monthValue == 11 && dayOfMonth >= 24
+                val showYearInTopPicks = isLastWeekOfNov || nowDate.monthValue == 12
+                val targetReplayYear = if (nowDate.monthValue == 1 && dayOfMonth <= 15) nowDate.year - 1 else nowDate.year
+                val showYearInReplay = (nowDate.monthValue == 12) || (nowDate.monthValue == 1 && dayOfMonth <= 15)
+                val targetShortYear = "'${(targetReplayYear % 100).toString().padStart(2, '0')}"
+
+                // 1. Top Picks for You
+                if (topPicks.isNotEmpty() || showMonthlyInTopPicks || showYearInTopPicks) {
+                    item(key = "section_top_picks", contentType = "top_picks_row") {
+                        Column(modifier = Modifier.padding(top = 6.dp)) {
+                            Text(
+                                text = "Top Picks for You",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight(900),
+                                color = colors.ink,
+                                modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
+                            )
+
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                if (showYearInTopPicks) {
+                                    item(key = "top_pick_yearly_replay") {
+                                        val yearNames = replayYearStats?.topArtists?.take(4)?.map { it.name }.orEmpty()
+                                        val yearOverview = if (yearNames.isNotEmpty()) "${yearNames.joinToString(", ")}, and more"
+                                        else "Your most played tracks of $targetReplayYear."
+                                        HomeTopPickReplayCard(
+                                            tab = com.creed.music.wrapped.model.WrappedTab.YEAR,
+                                            date = java.time.LocalDate.of(targetReplayYear, 12, 1),
+                                            bigHeadline = targetShortYear,
+                                            fadedLine = null,
+                                            subtitle = "Wrapped $targetShortYear",
+                                            title = "Replay $targetShortYear",
+                                            overview = yearOverview,
+                                            onClick = {
+                                                onReplayPlaylistClick(
+                                                    com.creed.music.wrapped.model.WrappedTab.YEAR,
+                                                    "Replay $targetShortYear",
+                                                    targetReplayYear,
+                                                    nowDate.monthValue
+                                                )
+                                            }
                                         )
                                     }
+                                }
+
+                                if (showMonthlyInTopPicks) {
+                                    item(key = "top_pick_monthly_replay") {
+                                        HomeTopPickReplayCard(
+                                            tab = com.creed.music.wrapped.model.WrappedTab.MONTH,
+                                            date = prevMonthDate,
+                                            bigHeadline = "Your\n$prevMonthName\nReplay",
+                                            fadedLine = "is here.",
+                                            subtitle = "Replay Monthly",
+                                            title = "$prevMonthName Replay",
+                                            overview = "Your most played songs from $prevMonthName ${prevMonthDate.year}.",
+                                            onClick = {
+                                                onReplayPlaylistClick(
+                                                    com.creed.music.wrapped.model.WrappedTab.MONTH,
+                                                    "$prevMonthName Replay",
+                                                    prevMonthDate.year,
+                                                    prevMonthDate.monthValue
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+
+                                items(topPicks, key = { "top_pick_${it.id}" }) { pick ->
+                                    val playlistObj = JellyfinPlaylist(
+                                        id = pick.id,
+                                        title = pick.title,
+                                        songCount = pick.songCount,
+                                        imageUrl = pick.imageUrl
+                                    )
+                                    TopPickCard(
+                                        pick = pick,
+                                        onClick = { onPlaylistClick(playlistObj) },
+                                        onLongClick = { PlaylistMenuManager.open(playlistObj) }
+                                    )
                                 }
                             }
                         }
                     }
+                }
+
+                // 1B. Yearly Highlight Reel Banner (entire month of December) or Monthly Highlight Reel Banner (days 1-7)
+                if (nowDate.monthValue == 12) {
+                    item(key = "section_yearly_highlight_reel", contentType = "yearly_highlight_card") {
+                        HomeYearlyHighlightCard(
+                            year = targetReplayYear,
+                            onClick = { onYearlyHighlightClick(targetReplayYear) }
+                        )
+                    }
+                } else if (dayOfMonth in 1..7) {
+                    item(key = "section_monthly_highlight_reel", contentType = "monthly_highlight_card") {
+                        HomeMonthlyHighlightCard(
+                            year = prevMonthDate.year,
+                            month = prevMonthDate.monthValue,
+                            monthName = prevMonthName,
+                            onClick = { onMonthlyHighlightClick(prevMonthDate.year, prevMonthDate.monthValue) }
+                        )
+                    }
+                }
 
                     // 2. Recently Played >
                 if (recentlyPlayed.isNotEmpty()) {
@@ -313,27 +438,41 @@ fun HomeScreen(
                                         fontWeight = FontWeight(900),
                                         color = colors.ink
                                     )
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    PackableIcon(
+                                        iconKey = "nav_chevron_right",
                                         contentDescription = "See all Recently Played",
-                                        tint = colors.softInk
+                                        tint = colors.softInk,
+                                        fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
                                     )
                                 }
 
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    items(recentlyPlayed, key = { "recent_played_${it.id}" }) { album ->
-                                        HomeSquareAlbumCard(
-                                            album = album,
-                                            onClick = { onAlbumClick(album) }
-                                        )
-                                    }
-                                }
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(recentlyPlayed, key = { "recent_played_${it.id}" }) { album ->
+                                HomeSquareAlbumCard(
+                                    album = album,
+                                    onClick = { onAlbumClick(album) }
+                                )
                             }
                         }
                     }
+                    }
+                }
+
+                // 2B. Your Favourites (Favourited Albums & Playlists)
+                if (favoriteAlbums.isNotEmpty() || favoritePlaylists.isNotEmpty()) {
+                    item(key = "section_your_favourites", contentType = "favourites_row") {
+                        HomeYourFavouritesShelf(
+                            albums = favoriteAlbums,
+                            playlists = favoritePlaylists,
+                            onAlbumClick = onAlbumClick,
+                            onPlaylistClick = onPlaylistClick
+                        )
+                    }
+                }
+
                 val playStationShuffled: (JellyfinPlaylist) -> Unit = { station ->
                     scope.launch {
                         val detail = JellyfinManager.getPlaylistDetails(station.id)
@@ -401,6 +540,19 @@ fun HomeScreen(
                     }
                 }
 
+                // 4A. Replay: Your Top Music (calendar-filtered Monthly, Year, and All Time)
+                item(key = "section_replay_shelf", contentType = "replay_row") {
+                    HomeReplayShelf(
+                        yearStats = replayYearStats,
+                        allTimeStats = replayAllTimeStats,
+                        showMonthly = showMonthlyInReplay,
+                        monthlyDate = prevMonthDate,
+                        showYear = showYearInReplay,
+                        replayYear = targetReplayYear,
+                        onCardClick = onReplayPlaylistClick
+                    )
+                }
+
                 // 5. More Like [Recently Played Album] >
                     val moreLike = moreLikeSection
                 if (moreLike != null && moreLike.similarAlbums.isNotEmpty()) {
@@ -455,10 +607,11 @@ fun HomeScreen(
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f, fill = false)
                                             )
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            PackableIcon(
+                                                iconKey = "nav_chevron_right",
                                                 contentDescription = "See all similar albums",
-                                                tint = colors.softInk
+                                                tint = colors.softInk,
+                                                fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
                                             )
                                         }
                                     }
@@ -499,10 +652,11 @@ fun HomeScreen(
                                         fontWeight = FontWeight(900),
                                         color = colors.ink
                                     )
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    PackableIcon(
+                                        iconKey = "nav_chevron_right",
                                         contentDescription = "See all New Releases for You",
-                                        tint = colors.softInk
+                                        tint = colors.softInk,
+                                        fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
                                     )
                                 }
 
@@ -577,10 +731,11 @@ fun HomeScreen(
                                     fontWeight = FontWeight(900),
                                     color = colors.ink
                                 )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                PackableIcon(
+                                    iconKey = "nav_chevron_right",
                                     contentDescription = "See all $sectionTitle",
-                                    tint = colors.softInk
+                                    tint = colors.softInk,
+                                    fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
                                 )
                             }
 
@@ -769,6 +924,11 @@ fun HomeScreen(
                         }
                     }
                 }
+
+                // 12. Listen Back (Full-Width Highlight Reel Story Card at the very bottom)
+                item(key = "section_listen_back", contentType = "listen_back_card") {
+                    HomeListenBackCard(onClick = onWrappedStoriesClick)
+                }
             }
         }
 
@@ -789,10 +949,11 @@ fun HomeScreen(
                     .clip(CircleShape)
                     .background(colors.surfaceCard)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.MoreVert,
+                PackableIcon(
+                    iconKey = "action_more",
                     contentDescription = "More",
                     tint = colors.ink,
+                    fallbackVector = Icons.Filled.MoreVert,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -896,37 +1057,34 @@ fun HomeScreen(
         }
         // Full-Screen 2-Column Album Sub-Page (Recently Played / More Like)
         if (activeGridTitle != null) {
-            Column(
+            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val gridColumns = if (isLandscape) 4 else 2
+            LazyColumn(
+                contentPadding = PaddingValues(top = statusBarHeight, bottom = 170.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .background(colors.background)
-                    .statusBarsPadding()
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        text = activeGridTitle ?: "",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                item(key = "home_subpage_header") {
+                    Box(
                         modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(horizontal = 48.dp)
-                    )
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = activeGridTitle ?: "",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 48.dp)
+                        )
+                    }
                 }
-
-                val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-                val gridColumns = if (isLandscape) 4 else 2
-                LazyColumn(
-                    contentPadding = PaddingValues(bottom = 170.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(activeGridAlbums.chunked(gridColumns)) { rowAlbums ->
+                items(activeGridAlbums.chunked(gridColumns), key = { row -> row.joinToString("-") { it.id.toString() } }) { rowAlbums ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                             modifier = Modifier
@@ -946,12 +1104,13 @@ fun HomeScreen(
                                 Spacer(modifier = Modifier.weight(1f))
                             }
                         }
-                    }
                 }
             }
         }
     }
 }
+private val topPickSwatchCache = java.util.concurrent.ConcurrentHashMap<String, Color>()
+
 @Composable
 private fun TopPickCard(
     pick: JellyfinHomeTopPick,
@@ -962,10 +1121,16 @@ private fun TopPickCard(
     val context = LocalContext.current
 
     // Extract the dominant bottom-region swatch using Palette so colors stay vibrant and accurate
-    var sampledColor by remember(pick.imageUrl) { mutableStateOf(Color(0xFF1C1C1E)) }
+    var sampledColor by remember(pick.imageUrl) {
+        mutableStateOf(pick.imageUrl?.let { topPickSwatchCache[it] } ?: Color(0xFF1C1C1E))
+    }
 
     LaunchedEffect(pick.imageUrl) {
         val url = pick.imageUrl ?: return@LaunchedEffect
+        topPickSwatchCache[url]?.let {
+            sampledColor = it
+            return@LaunchedEffect
+        }
         val color = withContext(Dispatchers.Default) {
             val loader = Coil.imageLoader(context)
             val request = ImageRequest.Builder(context)
@@ -999,7 +1164,10 @@ private fun TopPickCard(
             }
             null
         }
-        if (color != null) sampledColor = color
+        if (color != null) {
+            topPickSwatchCache[url] = color
+            sampledColor = color
+        }
     }
 
     // Decide crisp light vs dark text depending on background brightness
@@ -1034,6 +1202,7 @@ private fun TopPickCard(
                     imageUrl = pick.imageUrl,
                     contentDescription = pick.title,
                     contentScale = ContentScale.Crop,
+                    maxSizePx = 540,
                     modifier = Modifier.fillMaxSize()
                 )
                 // Smooth bottom fade into the sampled card color
@@ -1362,10 +1531,11 @@ private fun HomeMoreLikeRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    PackableIcon(
+                        iconKey = "nav_chevron_right",
                         contentDescription = "See all similar albums",
-                        tint = colors.softInk
+                        tint = colors.softInk,
+                        fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
                     )
                 }
             }
@@ -1381,6 +1551,738 @@ private fun HomeMoreLikeRow(
                     album = album,
                     onClick = { onAlbumClick(album) }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeTopPickReplayCard(
+    tab: com.creed.music.wrapped.model.WrappedTab,
+    date: java.time.LocalDate,
+    bigHeadline: String,
+    fadedLine: String?,
+    subtitle: String,
+    title: String,
+    overview: String,
+    onClick: () -> Unit
+) {
+    val gradient = remember(tab, date) {
+        com.creed.music.wrapped.media.replayGradientColorsFor(tab, date)
+    }
+    com.creed.music.wrapped.media.AnimatedReplayCover(
+        colors = gradient,
+        modifier = Modifier
+            .width(265.dp)
+            .height(345.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 16.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(bottom = 44.dp)
+            ) {
+                Text(
+                    text = bigHeadline,
+                    fontSize = if (tab == com.creed.music.wrapped.model.WrappedTab.YEAR) 96.sp else 34.sp,
+                    lineHeight = if (tab == com.creed.music.wrapped.model.WrappedTab.YEAR) 98.sp else 38.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = if (tab == com.creed.music.wrapped.model.WrappedTab.YEAR) (-3.5).sp else (-0.8).sp,
+                    color = Color.White
+                )
+                if (fadedLine != null) {
+                    Text(
+                        text = fadedLine,
+                        fontSize = 34.sp,
+                        lineHeight = 38.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.8).sp,
+                        color = Color.White.copy(alpha = 0.42f)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+            ) {
+                Text(
+                    text = subtitle,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight(900),
+                    color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = title,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+                Text(
+                    text = overview,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeMonthlyHighlightCard(
+    year: Int,
+    month: Int,
+    monthName: String,
+    onClick: () -> Unit
+) {
+    val colors = AppTheme.colors
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val gradient = remember(year, month) {
+        com.creed.music.wrapped.media.replayGradientColorsFor(
+            com.creed.music.wrapped.model.WrappedTab.MONTH,
+            java.time.LocalDate.of(year, month, 1)
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 24.dp, start = 16.dp, end = 16.dp)
+    ) {
+        Text(
+            text = "$monthName Highlight Reel",
+            fontSize = 20.sp,
+            fontWeight = FontWeight(900),
+            color = colors.ink,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
+
+        com.creed.music.wrapped.media.AnimatedReplayCover(
+            colors = gradient,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (isLandscape) 150.dp else 180.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { onClick() }
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 22.dp, vertical = 18.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "$monthName Wrapped",
+                        fontSize = 26.sp,
+                        lineHeight = 30.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.6).sp,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Your month in music.",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.28f))
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = "▶ Watch",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeYourFavouritesShelf(
+    albums: List<JellyfinAlbum>,
+    playlists: List<JellyfinPlaylist>,
+    onAlbumClick: (JellyfinAlbum) -> Unit,
+    onPlaylistClick: (JellyfinPlaylist) -> Unit
+) {
+    val colors = AppTheme.colors
+    val haptic = LocalHapticFeedback.current
+
+    data class FavEntry(
+        val key: String,
+        val title: String,
+        val subtitle: String,
+        val imageUrl: String?,
+        val isExplicit: Boolean,
+        val timestamp: Long,
+        val onClick: () -> Unit,
+        val onLongClick: () -> Unit
+    )
+
+    val combined = remember(albums, playlists) {
+        val albumEntries = albums.map { alb ->
+            FavEntry(
+                key = "fav_alb_${alb.id}",
+                title = alb.title,
+                subtitle = alb.artist,
+                imageUrl = alb.imageUrl,
+                isExplicit = alb.isExplicit,
+                timestamp = JellyfinManager.getFavoriteTimestamp(alb.id),
+                onClick = { onAlbumClick(alb) },
+                onLongClick = { AlbumMenuManager.open(alb) }
+            )
+        }
+        val playlistEntries = playlists.map { pl ->
+            FavEntry(
+                key = "fav_pl_${pl.id}",
+                title = pl.title,
+                subtitle = "Playlist",
+                imageUrl = pl.imageUrl,
+                isExplicit = false,
+                timestamp = JellyfinManager.getFavoriteTimestamp(pl.id),
+                onClick = { onPlaylistClick(pl) },
+                onLongClick = { PlaylistMenuManager.open(pl) }
+            )
+        }
+        (albumEntries + playlistEntries).sortedByDescending { it.timestamp }
+    }
+
+    Column(modifier = Modifier.padding(top = 26.dp)) {
+        Text(
+            text = "Your Favourites",
+            fontSize = 20.sp,
+            fontWeight = FontWeight(900),
+            color = colors.ink,
+            modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
+        )
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(combined, key = { it.key }) { entry ->
+                Column(
+                    modifier = Modifier
+                        .width(180.dp)
+                        .combinedClickable(
+                            onClick = entry.onClick,
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                entry.onLongClick()
+                            }
+                        )
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceCard)
+                    ) {
+                        if (entry.imageUrl != null) {
+                            StaticOriginalImage(
+                                imageUrl = entry.imageUrl,
+                                contentDescription = entry.title,
+                                contentScale = ContentScale.Crop,
+                                maxSizePx = 400,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 6.dp)
+                    ) {
+                        Text(
+                            text = entry.title,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (entry.isExplicit) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .padding(start = 5.dp)
+                                    .size(14.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(colors.ink)
+                            ) {
+                                Text("E", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = colors.background)
+                            }
+                        }
+                    }
+                    Text(
+                        text = entry.subtitle,
+                        fontSize = 13.sp,
+                        color = colors.softInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeYearlyHighlightCard(
+    year: Int,
+    onClick: () -> Unit
+) {
+    val colors = AppTheme.colors
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val shortYear = remember(year) { "\u2019${(year % 100).toString().padStart(2, '0')}" }
+    val gradient = remember(year) {
+        com.creed.music.wrapped.media.replayGradientColorsFor(
+            com.creed.music.wrapped.model.WrappedTab.YEAR,
+            java.time.LocalDate.of(year, 12, 1)
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 24.dp, start = 16.dp, end = 16.dp)
+    ) {
+        Text(
+            text = "$year Highlight Reel",
+            fontSize = 20.sp,
+            fontWeight = FontWeight(900),
+            color = colors.ink,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
+
+        com.creed.music.wrapped.media.AnimatedReplayCover(
+            colors = gradient,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (isLandscape) 150.dp else 180.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { onClick() }
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 22.dp, vertical = 18.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Wrapped $shortYear",
+                        fontSize = 26.sp,
+                        lineHeight = 30.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.6).sp,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Your year in music.",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.28f))
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = "▶ Watch",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeReplayShelf(
+    yearStats: com.creed.music.wrapped.model.WrappedStats?,
+    allTimeStats: com.creed.music.wrapped.model.WrappedStats?,
+    showMonthly: Boolean,
+    monthlyDate: java.time.LocalDate,
+    showYear: Boolean,
+    replayYear: Int,
+    onCardClick: (com.creed.music.wrapped.model.WrappedTab, String, Int, Int) -> Unit
+) {
+    val colors = AppTheme.colors
+    val now = remember { java.time.LocalDate.now() }
+    val monthName = remember(monthlyDate) {
+        monthlyDate.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+    }
+    val shortYear = remember(replayYear) { "'${(replayYear % 100).toString().padStart(2, '0')}" }
+
+    val yearArtistsText = remember(yearStats, replayYear) {
+        val names = yearStats?.topArtists?.take(5)?.map { it.name }.orEmpty()
+        if (names.isNotEmpty()) "${names.joinToString(", ")}, and more"
+        else "Your top artists, songs, and albums of $replayYear"
+    }
+    val allTimeArtistsText = remember(allTimeStats, yearStats) {
+        val names = (allTimeStats?.topArtists ?: yearStats?.topArtists)?.take(5)?.map { it.name }.orEmpty()
+        if (names.isNotEmpty()) "${names.joinToString(", ")}, and more"
+        else "Your all-time favorite artists, songs, and albums"
+    }
+
+    Column(modifier = Modifier.padding(top = 26.dp)) {
+        Text(
+            text = "Replay: Your Top Music",
+            fontSize = 20.sp,
+            fontWeight = FontWeight(900),
+            color = colors.ink,
+            modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
+        )
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (showMonthly) {
+                item(key = "replay_card_month") {
+                    com.creed.music.wrapped.media.AnimatedReplayCover(
+                        colors = com.creed.music.wrapped.media.replayGradientColorsFor(
+                            com.creed.music.wrapped.model.WrappedTab.MONTH,
+                            monthlyDate
+                        ),
+                        modifier = Modifier
+                            .width(265.dp)
+                            .height(345.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                onCardClick(
+                                    com.creed.music.wrapped.model.WrappedTab.MONTH,
+                                    "$monthName Replay",
+                                    monthlyDate.year,
+                                    monthlyDate.monthValue
+                                )
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(18.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .padding(bottom = 28.dp)
+                            ) {
+                                Text(
+                                    text = "Your\n$monthName\nReplay",
+                                    fontSize = 34.sp,
+                                    lineHeight = 38.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = (-0.8).sp,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "is here.",
+                                    fontSize = 34.sp,
+                                    lineHeight = 38.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = (-0.8).sp,
+                                    color = Color.White.copy(alpha = 0.42f)
+                                )
+                            }
+                            Column(modifier = Modifier.align(Alignment.BottomStart)) {
+                                Text(
+                                    text = "Replay Monthly",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "Revisit the artists, songs and albums that defined your month.",
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 16.sp,
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showYear) {
+                item(key = "replay_card_year") {
+                    com.creed.music.wrapped.media.AnimatedReplayCover(
+                        colors = com.creed.music.wrapped.media.replayGradientColorsFor(
+                            com.creed.music.wrapped.model.WrappedTab.YEAR,
+                            java.time.LocalDate.of(replayYear, 12, 1)
+                        ),
+                        modifier = Modifier
+                            .width(265.dp)
+                            .height(345.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                onCardClick(
+                                    com.creed.music.wrapped.model.WrappedTab.YEAR,
+                                    "Replay $shortYear",
+                                    replayYear,
+                                    now.monthValue
+                                )
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(18.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .padding(bottom = 12.dp)
+                            ) {
+                                Text(
+                                    text = "Replay",
+                                    fontSize = 30.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-0.5).sp,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = shortYear,
+                                    fontSize = 112.sp,
+                                    lineHeight = 112.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = (-4).sp,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(top = 6.dp)
+                                )
+                            }
+                            Text(
+                                text = yearArtistsText,
+                                fontSize = 12.5.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White.copy(alpha = 0.92f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.align(Alignment.BottomStart)
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "replay_card_all_time") {
+                com.creed.music.wrapped.media.AnimatedReplayCover(
+                    colors = com.creed.music.wrapped.media.replayGradientColorsFor(
+                        com.creed.music.wrapped.model.WrappedTab.ALL_TIME,
+                        now
+                    ),
+                    modifier = Modifier
+                        .width(265.dp)
+                        .height(345.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable {
+                            onCardClick(
+                                com.creed.music.wrapped.model.WrappedTab.ALL_TIME,
+                                "Replay All Time",
+                                now.year,
+                                now.monthValue
+                            )
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(18.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(bottom = 16.dp)
+                        ) {
+                            Text(
+                                text = "Replay",
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.5).sp,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "All\nTime",
+                                fontSize = 68.sp,
+                                lineHeight = 66.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-2).sp,
+                                color = Color.White,
+                                modifier = Modifier.padding(top = 12.dp)
+                            )
+                        }
+                        Text(
+                            text = allTimeArtistsText,
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.92f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.align(Alignment.BottomStart)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeListenBackCard(onClick: () -> Unit) {
+    val colors = AppTheme.colors
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val now = remember { java.time.LocalDate.now() }
+    val shortYear = remember(now) { "\u2019${(now.year % 100).toString().padStart(2, '0')}" }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 26.dp, start = 16.dp, end = 16.dp)
+    ) {
+        Text(
+            text = "Listen Back",
+            fontSize = 20.sp,
+            fontWeight = FontWeight(900),
+            color = colors.ink,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
+
+        com.creed.music.wrapped.media.AnimatedReplayCover(
+            colors = listOf(
+                Color(0xFFFFB800),
+                Color(0xFFFF7B1C),
+                Color(0xFF9C1F22)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (isLandscape) 220.dp else 440.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { onClick() }
+        ) {
+            if (isLandscape) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 28.dp, vertical = 20.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Wrapped $shortYear",
+                            fontSize = 34.sp,
+                            lineHeight = 38.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.8).sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Hit rewind on your artists.",
+                            fontSize = 28.sp,
+                            lineHeight = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.6).sp,
+                            color = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    Text(
+                        text = "Reflect on your year and go back to day one with All Time.",
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.92f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        modifier = Modifier
+                            .width(240.dp)
+                            .padding(start = 16.dp)
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp, vertical = 22.dp)
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(bottom = 18.dp)
+                    ) {
+                        Text(
+                            text = "Wrapped $shortYear",
+                            fontSize = 38.sp,
+                            lineHeight = 42.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.8).sp,
+                            color = Color.White,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Text(
+                            text = "Hit rewind\non your\nartists.",
+                            fontSize = 38.sp,
+                            lineHeight = 42.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.8).sp,
+                            color = Color.White.copy(alpha = 0.72f),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+
+                    Text(
+                        text = "Reflect on your year and go back to day one with All Time.",
+                        fontSize = 13.5.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.92f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                    )
+                }
             }
         }
     }

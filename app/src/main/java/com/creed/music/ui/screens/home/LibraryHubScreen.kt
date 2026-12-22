@@ -27,10 +27,13 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
@@ -63,11 +66,16 @@ fun LibraryHubScreen(
     onAlbumClick: (JellyfinAlbum) -> Unit = {}
 ) {
     val colors = AppTheme.colors
+    val favoritesOnly = AppSettingsManager.libraryFavoritesOnly
     var recentAlbums by remember { mutableStateOf<List<JellyfinAlbum>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(LibrarySyncManager.syncVersion) {
-        recentAlbums = JellyfinManager.getAlbums(recentlyAdded = true, limit = 6)
+    LaunchedEffect(LibrarySyncManager.syncVersion, favoritesOnly, JellyfinManager.favoriteVersion) {
+        recentAlbums = if (favoritesOnly) {
+            JellyfinManager.getFavoriteAlbums().take(6)
+        } else {
+            JellyfinManager.getAlbums(recentlyAdded = true, limit = 6)
+        }
         isLoading = false
     }
 
@@ -82,13 +90,40 @@ fun LibraryHubScreen(
             .background(colors.background)
     ) {
         item {
-            Text(
-                text = "Library",
-                fontSize = 34.sp,
-                fontWeight = FontWeight(900),
-                color = colors.ink,
-                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
-            )
+            val context = androidx.compose.ui.platform.LocalContext.current
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)
+            ) {
+                Text(
+                    text = "Library",
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight(900),
+                    color = colors.ink
+                )
+                IconButton(
+                    onClick = {
+                        val next = !AppSettingsManager.libraryFavoritesOnly
+                        AppSettingsManager.updateLibraryFavoritesOnly(context, next)
+                        android.widget.Toast.makeText(
+                            context,
+                            if (next) "Showing Favourites Only" else "Showing All Library Items",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                ) {
+                    PackableIcon(
+                        iconKey = if (favoritesOnly) "rating_star_filled" else "rating_star",
+                        contentDescription = if (favoritesOnly) "Showing Favourites Only" else "Filter by Favourites",
+                        tint = if (favoritesOnly) colors.accent else colors.ink,
+                        fallbackVector = if (favoritesOnly) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
         }
 
         item {
@@ -211,10 +246,11 @@ fun LibraryCategoryRow(
                     .weight(1f)
                     .padding(start = 14.dp)
             )
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            PackableIcon(
+                iconKey = "nav_chevron_right",
                 contentDescription = null,
-                tint = colors.softInk
+                tint = colors.softInk,
+                fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
             )
         }
         HorizontalDivider(

@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -50,77 +53,83 @@ fun RadioScreen() {
         isLoading = false
     }
 
-    Column(
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val horizontalPad = if (isLandscape) 24.dp else 16.dp
+    val gridColumns = if (isLandscape) 4 else 2
+
+    LazyColumn(
+        contentPadding = PaddingValues(
+            start = horizontalPad,
+            end = horizontalPad,
+            top = statusTop + 6.dp,
+            bottom = 170.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
     ) {
-        // Centered "Radios" Top Header (No Back Button)
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-        ) {
-            Text(
-                text = "Radios",
-                fontSize = 20.sp,
-                fontWeight = FontWeight(900),
-                color = colors.ink
-            )
-        }
-
-        if (isLoading) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                CircularProgressIndicator(color = colors.ink)
-            }
-        } else if (stations.isEmpty()) {
+        item(key = "radios_header") {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 32.dp)
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp)
             ) {
                 Text(
-                    text = "No stations found.\nAdd the \"Radio\" tag to any station in Jellyfin.",
-                    fontSize = 15.sp,
-                    color = colors.softInk
+                    text = "Radios",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight(900),
+                    color = colors.ink
                 )
             }
+        }
+
+        if (isLoading) {
+            item(key = "radios_loading") {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 64.dp)
+                ) {
+                    CircularProgressIndicator(color = colors.ink)
+                }
+            }
+        } else if (stations.isEmpty()) {
+            item(key = "radios_empty") {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 64.dp)
+                ) {
+                    Text(
+                        text = "No stations found.\nAdd the \"Radio\" tag to any station in Jellyfin.",
+                        fontSize = 15.sp,
+                        color = colors.softInk
+                    )
+                }
+            }
         } else {
-            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-            val gridColumns = if (isLandscape) 4 else 2
-            LazyColumn(
-                contentPadding = PaddingValues(
-                    start = if (isLandscape) 24.dp else 16.dp,
-                    end = if (isLandscape) 24.dp else 16.dp,
-                    top = 6.dp,
-                    bottom = 170.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(stations.chunked(gridColumns)) { rowStations ->
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        rowStations.forEach { station ->
-                            val index = stations.indexOf(station)
-                            RadioGridCard(
-                                station = station,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    PlayerManager.playTracks(stations, index.coerceAtLeast(0))
-                                }
-                            )
-                        }
-                        repeat(gridColumns - rowStations.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
+            items(stations.chunked(gridColumns)) { rowStations ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    rowStations.forEach { station ->
+                        val index = stations.indexOf(station)
+                        RadioGridCard(
+                            station = station,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                PlayerManager.playTracks(stations, index.coerceAtLeast(0))
+                            }
+                        )
+                    }
+                    repeat(gridColumns - rowStations.size) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -154,10 +163,11 @@ private fun RadioGridCard(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                Icon(
-                    imageVector = Icons.Filled.Radio,
+                com.creed.music.PackableIcon(
+                    iconKey = "nav_radio",
                     contentDescription = null,
                     tint = colors.softInk,
+                    fallbackVector = Icons.Filled.Radio,
                     modifier = Modifier.size(40.dp)
                 )
             }

@@ -162,10 +162,11 @@ fun NewScreen(
                                     fontWeight = FontWeight(900),
                                     color = colors.ink
                                 )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                com.creed.music.PackableIcon(
+                                    iconKey = "nav_chevron_right",
                                     contentDescription = "See all Best New Songs",
-                                    tint = colors.softInk
+                                    tint = colors.softInk,
+                                    fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
                                 )
                             }
 
@@ -211,10 +212,11 @@ fun NewScreen(
                                     fontWeight = FontWeight(900),
                                     color = colors.ink
                                 )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                com.creed.music.PackableIcon(
+                                    iconKey = "nav_chevron_right",
                                     contentDescription = "See all New This Week",
-                                    tint = colors.softInk
+                                    tint = colors.softInk,
+                                    fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
                                 )
                             }
                             LazyRow(
@@ -248,10 +250,11 @@ fun NewScreen(
                                     fontWeight = FontWeight(900),
                                     color = colors.ink
                                 )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                com.creed.music.PackableIcon(
+                                    iconKey = "nav_chevron_right",
                                     contentDescription = "See all Updated Playlists",
-                                    tint = colors.softInk
+                                    tint = colors.softInk,
+                                    fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
                                 )
                             }
                             LazyRow(
@@ -294,10 +297,11 @@ fun NewScreen(
                                     fontWeight = FontWeight(900),
                                     color = colors.ink
                                 )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                com.creed.music.PackableIcon(
+                                    iconKey = "nav_chevron_right",
                                     contentDescription = "See all New Music Videos",
-                                    tint = colors.softInk
+                                    tint = colors.softInk,
+                                    fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
                                 )
                             }
                             LazyRow(
@@ -350,10 +354,11 @@ fun NewScreen(
                             .align(Alignment.CenterStart)
                             .size(38.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        com.creed.music.PackableIcon(
+                            iconKey = "nav_back",
                             contentDescription = "Back",
                             tint = colors.ink,
+                            fallbackVector = Icons.AutoMirrored.Filled.ArrowBack,
                             modifier = Modifier.size(20.dp)
                         )
                     }

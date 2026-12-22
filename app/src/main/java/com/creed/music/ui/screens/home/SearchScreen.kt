@@ -322,10 +322,11 @@ fun SearchScreen(
                         focusManager.clearFocus()
                     }
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    com.creed.music.PackableIcon(
+                        iconKey = "nav_back",
                         contentDescription = "Back",
-                        tint = colors.ink
+                        tint = colors.ink,
+                        fallbackVector = Icons.AutoMirrored.Filled.ArrowBack
                     )
                 }
             }
@@ -346,20 +347,22 @@ fun SearchScreen(
                 },
                 leadingIcon = if (!isSearchActive && selectedGenre == null) {
                     {
-                        Icon(
-                            imageVector = Icons.Filled.Search,
+                        com.creed.music.PackableIcon(
+                            iconKey = "nav_search",
                             contentDescription = null,
-                            tint = colors.softInk
+                            tint = colors.softInk,
+                            fallbackVector = Icons.Filled.Search
                         )
                     }
                 } else null,
                 trailingIcon = if (searchQuery.isNotEmpty()) {
                     {
                         IconButton(onClick = { searchQuery = "" }) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
+                            com.creed.music.PackableIcon(
+                                iconKey = "nav_close",
                                 contentDescription = "Clear",
                                 tint = colors.softInk,
+                                fallbackVector = Icons.Filled.Close,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -390,20 +393,20 @@ fun SearchScreen(
         if (!isSearchActive && selectedGenre == null) {
             val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
             val genreColumns = if (isLandscape) 3 else 2
+            val indexedGenres = remember(genres) { genres.withIndex().toList() }
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 170.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(genres.chunked(genreColumns)) { rowGenres ->
+                items(indexedGenres.chunked(genreColumns), key = { row -> row.joinToString("-") { it.value.id.toString() } }) { rowGenres ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = if (isLandscape) 24.dp else 16.dp, vertical = 6.dp)
                     ) {
-                        rowGenres.forEach { genre ->
-                            val genreIdx = genres.indexOf(genre)
-                            val cardColor = GenreCardPalette[genreIdx.coerceAtLeast(0) % GenreCardPalette.size]
+                        rowGenres.forEach { (genreIdx, genre) ->
+                            val cardColor = GenreCardPalette[genreIdx % GenreCardPalette.size]
                             GenreCategoryCard(
                                 title = genre.name,
                                 imageUrl = genre.imageUrl,
@@ -459,7 +462,17 @@ fun SearchScreen(
                         )
                     }
                 } else {
-                    items(recentSearches) { recent ->
+                    items(
+                        recentSearches,
+                        key = { item ->
+                            when (item) {
+                                is RecentSearchItem.Artist -> "recent_artist_${item.artist.id}"
+                                is RecentSearchItem.Song -> "recent_song_${item.track.id}"
+                                is RecentSearchItem.Album -> "recent_album_${item.album.id}"
+                                is RecentSearchItem.Playlist -> "recent_playlist_${item.playlist.id}"
+                            }
+                        }
+                    ) { recent ->
                         when (recent) {
                             is RecentSearchItem.Artist -> {
                                 SearchResultRow(
@@ -702,13 +715,15 @@ fun SearchResultRow(
                         imageUrl = imageUrl,
                         contentDescription = title,
                         contentScale = ContentScale.Crop,
+                        maxSizePx = 150,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                    com.creed.music.PackableIcon(
+                        iconKey = "lib_playlists",
                         contentDescription = null,
-                        tint = colors.softInk
+                        tint = colors.softInk,
+                        fallbackVector = Icons.AutoMirrored.Filled.QueueMusic
                     )
                 }
             }
@@ -750,10 +765,11 @@ fun SearchResultRow(
                 )
             }
             if (showMoreIcon) {
-                Icon(
-                    imageVector = Icons.Filled.MoreVert,
+                com.creed.music.PackableIcon(
+                    iconKey = "action_more",
                     contentDescription = "More",
                     tint = colors.softInk,
+                    fallbackVector = Icons.Filled.MoreVert,
                     modifier = Modifier.size(20.dp)
                 )
             }
