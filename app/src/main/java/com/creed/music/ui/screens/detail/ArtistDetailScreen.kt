@@ -141,66 +141,42 @@ fun ArtistDetailScreen(
     val pageBg = colors.background
 
     LaunchedEffect(artistId, artistName, LibrarySyncManager.syncVersion) {
-        // 0. Check local Room DB first (albums & top songs appear in 0ms; hold hero URL until coreDetail resolves Backdrop vs Primary so animated covers don't restart)
+        // 0. Check full disk snapshot first (0ms, includes hero, logo, bio, songs, albums, videos, playlists & similar artists)
+        val snapKey = "artist_detail_v4_${artistId ?: artistName.lowercase().trim()}"
+        val fullSnapshot = LocalSnapshotCache.getOrFetch<JellyfinArtistDetail>(
+            key = snapKey,
+            forceNetwork = false
+        ) { null }
+
+        if (fullSnapshot != null) {
+            detail = fullSnapshot
+            isFavorite = fullSnapshot.isFavorite
+            isLoading = false
+            return@LaunchedEffect
+        }
+
+        // 1. Check local Room DB for instant albums & top songs
         val localInstant = JellyfinManager.getInstantLocalArtistDetail(artistId, artistName)
         if (localInstant != null) {
-            detail = localInstant.copy(heroImageUrl = null)
+            detail = localInstant
             isFavorite = localInstant.isFavorite
             isLoading = false
         } else {
             isLoading = true
         }
 
-        // 1. Fast Core: Hero, Bio, Favorite state, Top Songs & Albums
-        val coreDetail = JellyfinManager.getArtistCoreDetails(artistId, artistName)
-        if (coreDetail != null) {
-            detail = coreDetail.copy(
-                appearsOnAlbums = detail?.appearsOnAlbums ?: emptyList(),
-                musicVideos = detail?.musicVideos ?: emptyList(),
-                artistPlaylists = detail?.artistPlaylists ?: emptyList(),
-                similarArtists = detail?.similarArtists ?: emptyList()
-            )
-            isFavorite = coreDetail.isFavorite
+        if (PlayerManager.isOffline) {
             isLoading = false
-        } else if (localInstant != null && detail?.heroImageUrl == null) {
-            // Offline fallback: use cached local image if network is unreachable
-            detail = detail?.copy(heroImageUrl = localInstant.heroImageUrl)
+            return@LaunchedEffect
         }
 
-        // 2. Background Extras: Appears On, Music Videos, Playlists & Similar Artists
-        val activeDetail = detail
-        if (activeDetail != null) {
-            // Read cached extras immediately if available
-            val cachedExtras = JellyfinManager.getArtistExtras(
-                resolvedId = activeDetail.id,
-                resolvedName = activeDetail.name,
-                primaryAlbumIds = activeDetail.albums.map { it.id }.toSet(),
-                genres = activeDetail.genres,
-                forceNetwork = false
-            )
-            detail = detail?.copy(
-                appearsOnAlbums = cachedExtras.appearsOnAlbums,
-                musicVideos = cachedExtras.musicVideos,
-                artistPlaylists = cachedExtras.artistPlaylists,
-                similarArtists = cachedExtras.similarArtists.shuffled()
-            )
-            // Refresh extras from network in background
-            val freshExtras = JellyfinManager.getArtistExtras(
-                resolvedId = activeDetail.id,
-                resolvedName = activeDetail.name,
-                primaryAlbumIds = activeDetail.albums.map { it.id }.toSet(),
-                genres = activeDetail.genres,
-                forceNetwork = true
-            )
-            detail = detail?.copy(
-                appearsOnAlbums = freshExtras.appearsOnAlbums,
-                musicVideos = freshExtras.musicVideos,
-                artistPlaylists = freshExtras.artistPlaylists,
-                similarArtists = freshExtras.similarArtists
-            )
+        // 2. Fetch full artist details once and save to LocalSnapshotCache
+        val fetchedFull = JellyfinManager.getArtistDetails(artistId, artistName, forceNetwork = true)
+        if (fetchedFull != null) {
+            detail = fetchedFull
+            isFavorite = fetchedFull.isFavorite
         }
         isLoading = false
-
     }
     val displayName = detail?.name ?: artistName
     val heroImageUrl = detail?.heroImageUrl
@@ -382,10 +358,11 @@ fun ArtistDetailScreen(
                                             .clip(CircleShape)
                                             .background(colors.accent)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.PlayArrow,
+                                        PackableIcon(
+                                            iconKey = "playback_play",
                                             contentDescription = "Play Artist",
                                             tint = colors.onAccent,
+                                            fallbackVector = Icons.Filled.PlayArrow,
                                             modifier = Modifier.size(36.dp)
                                         )
                                     }
@@ -724,10 +701,11 @@ fun ArtistDetailScreen(
                                         .clip(CircleShape)
                                         .background(colors.accent)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
+                                    PackableIcon(
+                                        iconKey = "playback_play",
                                         contentDescription = "Play Artist",
                                         tint = colors.onAccent,
+                                        fallbackVector = Icons.Filled.PlayArrow,
                                         modifier = Modifier.size(38.dp)
                                     )
                                 }
@@ -783,10 +761,11 @@ fun ArtistDetailScreen(
                                     fontWeight = FontWeight(900),
                                     color = colors.ink
                                 )
-                                Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                PackableIcon(
+                                    iconKey = "nav_chevron_right",
                                     contentDescription = "See all Top Songs",
-                                    tint = colors.softInk
+                                    tint = colors.softInk,
+                                    fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
                                 )
                             }
                             topSongs.take(5).forEachIndexed { index, song ->
@@ -913,10 +892,11 @@ fun ArtistDetailScreen(
                                         fontWeight = FontWeight(900),
                                         color = colors.ink
                                     )
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    PackableIcon(
+                                        iconKey = "nav_chevron_right",
                                         contentDescription = "See all Music Videos",
-                                        tint = colors.softInk
+                                        tint = colors.softInk,
+                                        fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
                                     )
                                 }
                                 LazyRow(
@@ -971,10 +951,11 @@ fun ArtistDetailScreen(
                                         fontWeight = FontWeight(900),
                                         color = colors.ink
                                     )
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    PackableIcon(
+                                        iconKey = "nav_chevron_right",
                                         contentDescription = "See all Artist Playlists",
-                                        tint = colors.softInk
+                                        tint = colors.softInk,
+                                        fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
                                     )
                                 }
                                 LazyRow(
@@ -1026,10 +1007,11 @@ fun ArtistDetailScreen(
                                         fontWeight = FontWeight(900),
                                         color = colors.ink
                                     )
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    PackableIcon(
+                                        iconKey = "nav_chevron_right",
                                         contentDescription = "See all Similar Artists",
-                                        tint = colors.softInk
+                                        tint = colors.softInk,
+                                        fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
                                     )
                                 }
                                 LazyRow(
@@ -1067,10 +1049,11 @@ fun ArtistDetailScreen(
                         modifier = Modifier
                             .size(38.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        PackableIcon(
+                            iconKey = "nav_back",
                             contentDescription = "Back",
                             tint = colors.ink,
+                            fallbackVector = Icons.AutoMirrored.Filled.ArrowBack,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -1100,10 +1083,11 @@ fun ArtistDetailScreen(
                                 .align(Alignment.CenterStart)
                                 .size(38.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            PackableIcon(
+                                iconKey = "nav_back",
                                 contentDescription = "Back",
                                 tint = colors.ink,
+                                fallbackVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -1164,10 +1148,11 @@ fun ArtistDetailScreen(
                                 .align(Alignment.CenterStart)
                                 .size(38.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            PackableIcon(
+                                iconKey = "nav_back",
                                 contentDescription = "Back",
                                 tint = colors.ink,
+                                fallbackVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -1614,10 +1599,11 @@ fun FavouriteAlbumRow(
                     )
                 }
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            PackableIcon(
+                iconKey = "nav_chevron_right",
                 contentDescription = null,
                 tint = colors.softInk,
+                fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -1716,10 +1702,11 @@ fun ArtistTopSongRow(
                 onClick = onLongClick,
                 modifier = Modifier.size(36.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.MoreVert,
+                PackableIcon(
+                    iconKey = "action_more",
                     contentDescription = "More",
                     tint = colors.softInk,
+                    fallbackVector = Icons.Filled.MoreVert,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -1829,10 +1816,11 @@ fun ArtistReleaseSection(
                 fontWeight = FontWeight(900),
                 color = colors.ink
             )
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            PackableIcon(
+                iconKey = "nav_chevron_right",
                 contentDescription = "See all $sectionTitle",
-                tint = colors.softInk
+                tint = colors.softInk,
+                fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
             )
         }
         LazyRow(
@@ -2113,10 +2101,11 @@ fun ArtistLatestReleaseCard(
             modifier = Modifier
                 .size(34.dp)
         ) {
-            Icon(
-                imageVector = Icons.Filled.Add,
+            PackableIcon(
+                iconKey = "action_add",
                 contentDescription = "Add",
                 tint = colors.ink,
+                fallbackVector = Icons.Filled.Add,
                 modifier = Modifier.size(20.dp)
             )
         }

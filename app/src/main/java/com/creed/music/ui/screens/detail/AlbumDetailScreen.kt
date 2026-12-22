@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SurroundSound
 import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.BottomSheetDefaults
@@ -105,17 +106,68 @@ fun AlbumDetailScreen(
     val colors = rememberDetailAdaptiveColors(detail?.imageUrl ?: imageUrl)
     val coverColor = if (coverColor == Color.Unspecified) colors.surfaceCard else coverColor
     var isLoading by remember { mutableStateOf(albumId != null) }
+    val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+
     var showFullNotesSheet by remember { mutableStateOf(false) }
     var showAlbumMenu by remember { mutableStateOf(false) }
+    var showDeleteAlbumConfirm by remember { mutableStateOf(false) }
     var showMoreByArtistGrid by remember { mutableStateOf(false) }
     var isFavorite by remember { mutableStateOf(false) }
+
+    if (showDeleteAlbumConfirm) {
+        val targetId = detail?.id ?: albumId
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDeleteAlbumConfirm = false },
+            containerColor = colors.surfaceCard,
+            title = {
+                Text(
+                    text = "Delete Album?",
+                    fontWeight = FontWeight.Bold,
+                    color = colors.ink
+                )
+            },
+            text = {
+                Text(
+                    text = "\"${detail?.title ?: albumTitle}\" and all of its tracks will be permanently removed from Creed Music and your Jellyfin server.",
+                    color = colors.softInk
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val titleCopy = detail?.title ?: albumTitle
+                        showDeleteAlbumConfirm = false
+                        if (targetId != null) {
+                            JellyfinManager.appScope.launch {
+                                val ok = JellyfinManager.deleteAlbumFromLibrary(targetId)
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    if (ok) {
+                                        Toast.makeText(context, "Deleted \"$titleCopy\"", Toast.LENGTH_SHORT).show()
+                                        onBackClick()
+                                    } else {
+                                        Toast.makeText(context, "Could not delete from server (check Jellyfin delete permission)", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Text("Delete", color = Color(0xFFFF453A), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showDeleteAlbumConfirm = false }) {
+                    Text("Cancel", color = colors.ink)
+                }
+            }
+        )
+    }
 
     BackHandler(enabled = showMoreByArtistGrid) {
         showMoreByArtistGrid = false
     }
-    val coroutineScope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
 
     val toggleFavorite: () -> Unit = {
         val targetId = detail?.id ?: albumId
@@ -183,9 +235,13 @@ fun AlbumDetailScreen(
                 )
             } else null
 
-            // 0. Instant offline saved album metadata, cached snapshot, Room DB, or downloaded tracks (0ms)
-            val cached = DownloadManager.getOfflineAlbumDetail(albumId)
-                ?: JellyfinManager.getAlbumDetails(albumId, forceNetwork = false)
+            // 0. Instant offline saved album metadata, full disk snapshot, Room DB, or downloaded tracks (0ms)
+            val fullSnapshot = DownloadManager.getOfflineAlbumDetail(albumId)
+                ?: LocalSnapshotCache.getOrFetch<JellyfinAlbumDetail>(
+                    key = "album_detail_$albumId",
+                    forceNetwork = false
+                ) { null }
+            val cached = fullSnapshot
                 ?: JellyfinManager.getInstantLocalAlbumDetail(albumId)
                 ?: offlineFallbackDetail
 
@@ -204,11 +260,13 @@ fun AlbumDetailScreen(
                 }
             }
 
-            // 2. Background Full Refresh when online
-            val fresh = JellyfinManager.getAlbumDetails(albumId, forceNetwork = true)
-            if (fresh != null) {
-                detail = fresh
-                isFavorite = fresh.isFavorite
+            // 2. Only hit the network if we didn't already have a full cached snapshot and we are online
+            if (fullSnapshot == null && !PlayerManager.isOffline) {
+                val fresh = JellyfinManager.getAlbumDetails(albumId, forceNetwork = true)
+                if (fresh != null) {
+                    detail = fresh
+                    isFavorite = fresh.isFavorite
+                }
             }
             isLoading = false
         }
@@ -419,16 +477,33 @@ fun AlbumDetailScreen(
                         showAlbumMenu = false
                     }
                 )
+            AlbumOptionMenuItem(
+                icon = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                label = if (isFavorite) "Favourited" else "Favourite",
+                iconTint = colors.ink,
+                onClick = {
+                    toggleFavorite()
+                    showAlbumMenu = false
+                }
+            )
+            if ((detail?.id ?: albumId) != null) {
+                HorizontalDivider(
+                    color = colors.divider,
+                    thickness = 0.8.dp,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
                 AlbumOptionMenuItem(
-                    icon = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                    label = if (isFavorite) "Favourited" else "Favourite",
-                    iconTint = colors.ink,
+                    icon = androidx.compose.material.icons.Icons.Outlined.Delete,
+                    label = "Delete from Library",
+                    iconTint = Color(0xFFFF453A),
+                    textColor = Color(0xFFFF453A),
                     onClick = {
-                        toggleFavorite()
                         showAlbumMenu = false
+                        showDeleteAlbumConfirm = true
                     }
                 )
             }
+        }
         }
     }
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -479,7 +554,8 @@ fun AlbumDetailScreen(
                                                         genre = displayGenreAndYear.substringBefore(" · "),
                                                         isExplicit = detail?.isExplicit == true,
                                                         isFavorite = isFavorite,
-                                                        onFavoriteChanged = { isFavorite = it }
+                                                        onFavoriteChanged = { isFavorite = it },
+                                                        onAlbumDeleted = onBackClick
                                                     )
                                                 )
                                             }
@@ -592,11 +668,15 @@ fun AlbumDetailScreen(
                                     }
 
                                     if (displayDescription.isNotEmpty()) {
+                                        var isDescTruncated by remember(displayDescription) { mutableStateOf(false) }
                                         Row(
                                             verticalAlignment = Alignment.Bottom,
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clickable { showFullNotesSheet = true }
+                                                .then(
+                                                    if (isDescTruncated) Modifier.clickable { showFullNotesSheet = true }
+                                                    else Modifier
+                                                )
                                                 .padding(top = 8.dp)
                                         ) {
                                             Text(
@@ -606,15 +686,20 @@ fun AlbumDetailScreen(
                                                 color = colors.softInk,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
+                                                onTextLayout = { result ->
+                                                    isDescTruncated = result.hasVisualOverflow
+                                                },
                                                 modifier = Modifier.weight(1f)
                                             )
-                                            Text(
-                                                text = "MORE",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = colors.ink,
-                                                modifier = Modifier.padding(start = 6.dp)
-                                            )
+                                            if (isDescTruncated) {
+                                                Text(
+                                                    text = "MORE",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = colors.ink,
+                                                    modifier = Modifier.padding(start = 6.dp)
+                                                )
+                                            }
                                         }
                                     }
 
@@ -656,9 +741,10 @@ fun AlbumDetailScreen(
                                                 .width(156.dp)
                                                 .height(44.dp)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.PlayArrow,
+                                            PackableIcon(
+                                                iconKey = "playback_play",
                                                 contentDescription = "Play",
+                                                fallbackVector = Icons.Filled.PlayArrow,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                             Text(
@@ -876,9 +962,10 @@ fun AlbumDetailScreen(
                                     .width(5.dp)
                                     .height(48.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
+                                PackableIcon(
+                                    iconKey = "playback_play",
                                     contentDescription = "Play",
+                                    fallbackVector = Icons.Filled.PlayArrow,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
@@ -904,14 +991,18 @@ fun AlbumDetailScreen(
                             }
                         }
                     }
-// 4. 2-Line Description With Trailing "MORE" + Divider
+// 4. 2-Line Description With Conditional Trailing "MORE" + Divider
                     item {
                         if (displayDescription.isNotEmpty()) {
+                            var isDescTruncated by remember(displayDescription) { mutableStateOf(false) }
                             Row(
                                 verticalAlignment = Alignment.Bottom,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { showFullNotesSheet = true }
+                                    .then(
+                                        if (isDescTruncated) Modifier.clickable { showFullNotesSheet = true }
+                                        else Modifier
+                                    )
                                     .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
                             ) {
                                 Text(
@@ -921,15 +1012,20 @@ fun AlbumDetailScreen(
                                     color = colors.softInk,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
+                                    onTextLayout = { result ->
+                                        isDescTruncated = result.hasVisualOverflow
+                                    },
                                     modifier = Modifier.weight(1f)
                                 )
-                                Text(
-                                    text = "MORE",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.ink,
-                                    modifier = Modifier.padding(start = 6.dp)
-                                )
+                                if (isDescTruncated) {
+                                    Text(
+                                        text = "MORE",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.ink,
+                                        modifier = Modifier.padding(start = 6.dp)
+                                    )
+                                }
                             }
                         }
                         HorizontalDivider(color = colors.divider, thickness = 0.8.dp)
@@ -1146,10 +1242,11 @@ fun AlbumDetailScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = colors.ink
                                 )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                PackableIcon(
+                                    iconKey = "nav_chevron_right",
                                     contentDescription = "More by $displayArtist",
-                                    tint = colors.softInk
+                                    tint = colors.softInk,
+                                    fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
                                 )
                             }
                             LazyRow(
@@ -1238,10 +1335,11 @@ fun AlbumDetailScreen(
                         .padding(start = 16.dp, top = 12.dp)
                         .size(38.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    PackableIcon(
+                        iconKey = "nav_back",
                         contentDescription = "Back",
                         tint = colors.ink,
+                        fallbackVector = Icons.AutoMirrored.Filled.ArrowBack,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -1268,10 +1366,11 @@ fun AlbumDetailScreen(
                                     .align(Alignment.CenterStart)
                                     .size(38.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                PackableIcon(
+                                    iconKey = "nav_back",
                                     contentDescription = "Back",
                                     tint = colors.ink,
+                                    fallbackVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -1434,10 +1533,11 @@ fun AlbumDetailScreen(
                         )
                     }
                     if (isCurrentTrack) {
-                        Icon(
-                            imageVector = Icons.Filled.Equalizer,
+                        PackableIcon(
+                            iconKey = "playback_equalizer",
                             contentDescription = "Playing",
                             tint = colors.ink,
+                            fallbackVector = Icons.Filled.Equalizer,
                             modifier = Modifier
                                 .align(Alignment.Center)
                                 .size(18.dp)
@@ -1516,6 +1616,7 @@ fun AlbumDetailScreenPreview() {
 }
 @Composable
 fun AlbumOptionMenuItem(
+    iconKey: String = "action_add",
     icon: ImageVector,
     label: String,
     iconTint: Color = AppTheme.colors.ink,
@@ -1529,10 +1630,11 @@ fun AlbumOptionMenuItem(
             .clickable { onClick() }
             .padding(horizontal = 22.dp, vertical = 13.dp)
     ) {
-        Icon(
-            imageVector = icon,
+        PackableIcon(
+            iconKey = iconKey,
             contentDescription = label,
             tint = iconTint,
+            fallbackVector = icon,
             modifier = Modifier.size(23.dp)
         )
         Spacer(modifier = Modifier.width(18.dp))
