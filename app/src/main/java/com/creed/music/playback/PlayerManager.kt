@@ -86,34 +86,25 @@ object PlayerManager {
     private fun startProgressReporter() {
         if (progressReportJob?.isActive == true) return
         progressReportJob = scope.launch {
-            var tick = 0
             while (isActive) {
                 delay(10_000L)
-                tick++
-                val track = currentTrack ?: continue
-                val player = exoPlayer ?: continue
-                if (reportedTrackId != track.id) continue
-                if (player.isPlaying) {
-                    JellyfinManager.reportPlaybackProgress(
-                        itemId = track.id,
-                        playSessionId = activePlaySessionId,
-                        positionMs = player.currentPosition.coerceAtLeast(0L),
-                        isPaused = false,
-                        eventName = "timeupdate"
-                    )
-                } else if (tick % 3 == 0) {
-                    // Keep-alive while paused (every ~30s) so Jellyfin doesn't
-                    // end the session for inactivity and send a bogus stop.
-                    JellyfinManager.reportPlaybackProgress(
-                        itemId = track.id,
-                        playSessionId = activePlaySessionId,
-                        positionMs = player.currentPosition.coerceAtLeast(0L),
-                        isPaused = true,
-                        eventName = "timeupdate"
-                    )
-                }
+                val p = exoPlayer ?: break
+                val t = currentTrack ?: break
+                if (reportedTrackId != t.id || !p.isPlaying) break
+                JellyfinManager.reportPlaybackProgress(
+                    itemId = t.id,
+                    playSessionId = activePlaySessionId,
+                    positionMs = p.currentPosition.coerceAtLeast(0L),
+                    isPaused = false,
+                    eventName = "timeupdate"
+                )
             }
         }
+    }
+
+    private fun stopProgressReporter() {
+        progressReportJob?.cancel()
+        progressReportJob = null
     }
 
     private fun notifyTrackStarted(
@@ -160,6 +151,7 @@ object PlayerManager {
         val prevDur = durationMs.takeIf { it > 0L } ?: 0L
         val countedAsPlay = prevDur > 0L && finalPositionMs >= (prevDur * 0.90).toLong()
         reportedTrackId = null
+        stopProgressReporter()
         scope.launch {
             if (countedAsPlay) {
                 SmartPlaylistEvaluator.recordTrackPlayed(prevId)
@@ -602,13 +594,13 @@ object PlayerManager {
             .build()
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                30_000,
-                120_000,
+                15_000,
+                45_000,
                 1_500,
                 3_000
             )
             .setBackBuffer(
-                600_000,
+                30_000,
                 true
             )
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -617,6 +609,7 @@ object PlayerManager {
             .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(audioAttributes, attachMainListeners)
             .setLoadControl(loadControl)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .setHandleAudioBecomingNoisy(attachMainListeners)
             .build().apply {
                 if (attachMainListeners) {
@@ -676,8 +669,12 @@ object PlayerManager {
         }
 
         override fun onIsPlayingChanged(playing: Boolean) {
+            if (isStoryPreviewActive) return
             PlayerManager.isPlaying = playing
-            if (!playing) {
+            if (playing) {
+                startProgressReporter()
+            } else {
+                stopProgressReporter()
                 savePlaybackSession(force = true)
             }
             val track = currentTrack ?: return
@@ -845,8 +842,17 @@ object PlayerManager {
         monitorJob = scope.launch {
             while (isActive) {
                 val p = exoPlayer
-                val rem = if (p != null && p.duration > 0L) p.duration - p.currentPosition else 9999L
-                delay(if (rem in 1L..3_000L) 25L else 100L)
+                if (p == null || !p.isPlaying || queue.isEmpty()) {
+                    delay(500L)
+                    continue
+                }
+                val rem = if (p.duration > 0L) p.duration - p.currentPosition else 9999L
+                val sleepMs = when {
+                    isCrossfading || rem in 1L..3_500L -> 35L
+                    rem in 3_501L..15_000L -> 150L
+                    else -> 500L
+                }
+                delay(sleepMs)
                 tickCrossfade()
             }
         }
@@ -1248,6 +1254,178 @@ object PlayerManager {
         val updatedQueue = queue + track
         queue = updatedQueue
         syncRemoteTrack(updatedQueue.lastIndex)
+    }
+
+    private data class SavedMainPlaybackState(
+        val queue: List<PlayingTrack>,
+        val currentIndex: Int,
+        val currentTrack: PlayingTrack?,
+        val positionMs: Long,
+        val durationMs: Long,
+        val wasPlaying: Boolean
+    )
+
+    private var savedBeforeStory: SavedMainPlaybackState? = null
+    private var isStoryPreviewActive = false
+    private var storyCurrentPlayer: ExoPlayer? = null
+    private var storyIncomingGain: Float = 1.0f
+    private var storyMuted: Boolean = false
+    private var storyFadeJob: Job? = null
+    private val storyOutgoingPlayers = mutableListOf<ExoPlayer>()
+
+    private const val STORY_CROSSFADE_MS = 3_000L
+
+    fun playStoryPreview(track: PlayingTrack, muted: Boolean = false) {
+        val appCtx = appContext ?: return
+        val mainPlayer = exoPlayer ?: return
+        storyMuted = muted
+
+        if (!isStoryPreviewActive) {
+            val livePos = mainPlayer.currentPosition.takeIf { it > 0L } ?: currentPositionMs
+            savedBeforeStory = SavedMainPlaybackState(
+                queue = queue,
+                currentIndex = currentIndex,
+                currentTrack = currentTrack,
+                positionMs = livePos,
+                durationMs = durationMs,
+                wasPlaying = isPlaying
+            )
+            isStoryPreviewActive = true
+            cancelActiveCrossfade()
+            mainPlayer.pause()
+        }
+
+        val mediaUri = resolveTrackUri(track) ?: return
+        val targetGain = effectiveGain(
+            JellyfinManager.getCachedNormalizationMultiplier(track.id) ?: 1.0f
+        )
+        storyIncomingGain = targetGain
+
+        val incoming = buildSingleExoPlayer(appCtx, activeCacheLimitMb, attachMainListeners = false).apply {
+            val mediaAudioAttributes = AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build()
+            // Keep handleAudioFocus = false so incoming does not pause the outgoing player mid-crossfade
+            setAudioAttributes(mediaAudioAttributes, false)
+            setHandleAudioBecomingNoisy(true)
+            repeatMode = Player.REPEAT_MODE_ONE
+            volume = 0f
+            setMediaItem(buildMediaItem(track, mediaUri), 30_000L)
+            prepare()
+            play()
+        }
+
+        storyCurrentPlayer?.let { outgoing ->
+            if (!storyOutgoingPlayers.contains(outgoing)) {
+                storyOutgoingPlayers.add(outgoing)
+            }
+        }
+        storyCurrentPlayer = incoming
+        startStoryCrossfadeLoop()
+    }
+
+    private fun startStoryCrossfadeLoop() {
+        storyFadeJob?.cancel()
+        storyFadeJob = scope.launch {
+            // Wait until the incoming player is actually ready and playing before starting the 3s crossfade
+            val readyDeadline = android.os.SystemClock.elapsedRealtime() + 4_000L
+            while (isActive) {
+                val active = storyCurrentPlayer ?: break
+                if (active.playbackState == Player.STATE_READY && active.isPlaying) break
+                if (android.os.SystemClock.elapsedRealtime() >= readyDeadline) break
+                delay(30L)
+            }
+
+            val startElapsed = android.os.SystemClock.elapsedRealtime()
+            val outgoingStartVols = storyOutgoingPlayers.associateWith { p ->
+                runCatching { p.volume }.getOrDefault(0f)
+            }
+            while (isActive) {
+                val active = storyCurrentPlayer
+                val elapsed = android.os.SystemClock.elapsedRealtime() - startElapsed
+                val progress = (elapsed.toFloat() / STORY_CROSSFADE_MS.toFloat()).coerceIn(0f, 1f)
+                // Quadratic curve so the 3s overlap is smooth and clearly audible to human ears
+                val fadeInCurve = progress * progress
+                val fadeOutCurve = (1f - progress) * (1f - progress)
+                val targetVol = if (storyMuted) 0f else storyIncomingGain
+
+                runCatching {
+                    active?.volume = (targetVol * fadeInCurve).coerceIn(0f, 1f)
+                }
+
+                val finishedOutgoing = mutableListOf<ExoPlayer>()
+                for (out in storyOutgoingPlayers) {
+                    val startVol = outgoingStartVols[out] ?: 0f
+                    val nextVol = if (storyMuted) 0f else (startVol * fadeOutCurve).coerceIn(0f, 1f)
+                    runCatching { out.volume = nextVol }
+                    if (progress >= 1f) {
+                        runCatching {
+                            out.stop()
+                            out.release()
+                        }
+                        finishedOutgoing.add(out)
+                    }
+                }
+                storyOutgoingPlayers.removeAll(finishedOutgoing)
+
+                if (progress >= 1f) break
+                delay(30L)
+            }
+        }
+    }
+
+    fun setStoryPreviewMuted(muted: Boolean) {
+        storyMuted = muted
+        if (!isStoryPreviewActive) return
+        val targetVol = if (muted) 0f else storyIncomingGain
+        runCatching { storyCurrentPlayer?.volume = targetVol }
+        if (muted) {
+            storyOutgoingPlayers.forEach { out -> runCatching { out.volume = 0f } }
+        }
+    }
+
+    fun stopStoryPreview() {
+        if (!isStoryPreviewActive) return
+        isStoryPreviewActive = false
+        storyFadeJob?.cancel()
+        storyFadeJob = null
+
+        runCatching {
+            storyCurrentPlayer?.stop()
+            storyCurrentPlayer?.release()
+        }
+        storyCurrentPlayer = null
+
+        storyOutgoingPlayers.forEach { out ->
+            runCatching {
+                out.stop()
+                out.release()
+            }
+        }
+        storyOutgoingPlayers.clear()
+
+        val saved = savedBeforeStory
+        savedBeforeStory = null
+        val mainPlayer = exoPlayer ?: return
+        mainPlayer.volume = effectiveGain(currentSoundCheckGain)
+
+        if (saved != null && saved.queue.isNotEmpty() && saved.currentTrack != null) {
+            queue = saved.queue
+            currentIndex = saved.currentIndex.coerceIn(0, saved.queue.lastIndex)
+            currentTrack = saved.currentTrack
+            currentPositionMs = saved.positionMs
+            durationMs = saved.durationMs
+            syncExoRepeatMode()
+            if (saved.wasPlaying) {
+                mainPlayer.play()
+            } else {
+                mainPlayer.pause()
+            }
+            PlaybackService.refreshCustomLayout()
+        } else {
+            syncExoRepeatMode()
+        }
     }
 
     fun playTracks(tracks: List<PlayingTrack>, startIndex: Int = 0, completedPrevious: Boolean = false) {
