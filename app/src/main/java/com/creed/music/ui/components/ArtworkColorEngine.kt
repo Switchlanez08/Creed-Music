@@ -64,11 +64,11 @@ private suspend fun loadSmallBitmap(context: android.content.Context, url: Strin
         runCatching {
             val request = ImageRequest.Builder(context)
                 .data(url)
-                .size(160, 160)
+                .size(100, 100)
                 .allowHardware(false)
                 .build()
             val result = Coil.imageLoader(context).execute(request)
-            (result as? SuccessResult)?.drawable?.toBitmap(width = 160, height = 160)
+            (result as? SuccessResult)?.drawable?.toBitmap(width = 100, height = 100)
         }.getOrNull()
     }
 
@@ -215,7 +215,7 @@ fun rememberDetailAdaptiveColors(imageUrl: String?): AppColors {
         if (extracted != null) return@LaunchedEffect
         val bmp = loadSmallBitmap(context, imageUrl) ?: return@LaunchedEffect
         val palette = withContext(Dispatchers.Default) {
-            Palette.from(bmp).maximumColorCount(24).clearFilters().generate()
+            Palette.from(bmp).maximumColorCount(16).clearFilters().generate()
         }
         val primaryRgb = pickUnifiedPrimaryRgb(palette)
         val mapped = clampDetailHsl(primaryRgb)
@@ -269,7 +269,7 @@ fun rememberNowPlayingAdaptiveGradient(imageUrl: String?): NowPlayingAdaptiveGra
         if (stops != null) return@LaunchedEffect
         val bmp = loadSmallBitmap(context, nonNullUrl) ?: return@LaunchedEffect
         val palette = withContext(Dispatchers.Default) {
-            Palette.from(bmp).maximumColorCount(24).clearFilters().generate()
+            Palette.from(bmp).maximumColorCount(16).clearFilters().generate()
         }
 
         val primaryRgb = pickUnifiedPrimaryRgb(palette)

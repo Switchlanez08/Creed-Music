@@ -7,6 +7,7 @@ import android.content.res.Resources
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,7 +21,9 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.toBitmap
@@ -45,6 +48,13 @@ object CustomIconPackManager {
         "nav_radio" to listOf("ic_creed_nav_radio"),
         "nav_library" to listOf("ic_creed_nav_library"),
         "nav_search" to listOf("ic_creed_nav_search"),
+        "nav_back" to listOf("ic_creed_nav_back"),
+        "nav_chevron_right" to listOf("ic_creed_nav_chevron_right"),
+        "nav_chevron_left" to listOf("ic_creed_nav_chevron_left"),
+        "nav_chevron_down" to listOf("ic_creed_nav_chevron_down"),
+        "nav_close" to listOf("ic_creed_nav_close"),
+        "nav_settings" to listOf("ic_creed_nav_settings"),
+        "nav_account" to listOf("ic_creed_nav_account"),
         "playback_play" to listOf("ic_creed_playback_play"),
         "playback_pause" to listOf("ic_creed_playback_pause"),
         "playback_next" to listOf("ic_creed_playback_next"),
@@ -56,6 +66,13 @@ object CustomIconPackManager {
         "playback_lyrics_filled" to listOf("ic_creed_playback_lyrics_filled", "ic_creed_playback_lyrics"),
         "playback_queue" to listOf("ic_creed_playback_queue"),
         "playback_queue_active" to listOf("ic_creed_playback_queue_active", "ic_creed_playback_queue"),
+        "playback_autoplay" to listOf("ic_creed_playback_autoplay"),
+        "playback_replay10" to listOf("ic_creed_playback_replay10"),
+        "playback_forward10" to listOf("ic_creed_playback_forward10"),
+        "playback_equalizer" to listOf("ic_creed_playback_equalizer"),
+        "playback_volume" to listOf("ic_creed_playback_volume"),
+        "playback_radio" to listOf("ic_creed_playback_radio"),
+        "playback_essential" to listOf("ic_creed_playback_essential"),
         "output_cast" to listOf("ic_creed_output_cast"),
         "rating_star" to listOf("ic_creed_rating_star"),
         "rating_star_filled" to listOf("ic_creed_rating_star_filled", "ic_creed_rating_star"),
@@ -64,6 +81,17 @@ object CustomIconPackManager {
         "action_shuffle" to listOf("ic_creed_action_shuffle"),
         "action_download" to listOf("ic_creed_action_download"),
         "action_delete" to listOf("ic_creed_action_delete"),
+        "action_edit" to listOf("ic_creed_action_edit"),
+        "action_share" to listOf("ic_creed_action_share"),
+        "action_add" to listOf("ic_creed_action_add"),
+        "action_remove" to listOf("ic_creed_action_remove"),
+        "action_check" to listOf("ic_creed_action_check"),
+        "action_drag" to listOf("ic_creed_action_drag"),
+        "action_refresh" to listOf("ic_creed_action_refresh"),
+        "action_camera" to listOf("ic_creed_action_camera"),
+        "action_image" to listOf("ic_creed_action_image"),
+        "action_link" to listOf("ic_creed_action_link"),
+        "action_thumb_down" to listOf("ic_creed_action_thumb_down"),
         "interface_overscan" to listOf("ic_creed_interface_overscan"),
         "lib_playlists" to listOf("ic_creed_lib_playlists"),
         "lib_artists" to listOf("ic_creed_lib_artists"),
@@ -73,7 +101,11 @@ object CustomIconPackManager {
         "lib_downloaded" to listOf("ic_creed_lib_downloaded"),
         "spatial_audio" to listOf("ic_creed_badge_spatial"),
         "lossless" to listOf("ic_creed_badge_lossless"),
-        "hires_lossless" to listOf("ic_creed_badge_hires_lossless", "ic_creed_badge_lossless")
+        "hires_lossless" to listOf("ic_creed_badge_hires_lossless", "ic_creed_badge_lossless"),
+        "auth_server" to listOf("ic_creed_auth_server"),
+        "auth_lock" to listOf("ic_creed_auth_lock"),
+        "auth_visibility" to listOf("ic_creed_auth_visibility"),
+        "auth_visibility_off" to listOf("ic_creed_auth_visibility_off")
     )
 
     private var appContext: Context? = null
@@ -201,25 +233,41 @@ fun PackableIcon(
     val density = LocalDensity.current
     val bitmap = remember(iconKey, packVersion, density) {
         val drawable = CustomIconPackManager.loadExternalDrawable(iconKey) ?: return@remember null
-        val targetPx = with(density) { 48.dp.roundToPx() }.coerceAtLeast(48)
+        val targetPx = with(density) { 128.dp.roundToPx() }.coerceAtLeast(48)
         runCatching {
             drawable.toBitmap(width = targetPx, height = targetPx).asImageBitmap()
         }.getOrNull()
     }
+
+    val effectiveTint = if (tint != Color.Unspecified) tint else LocalContentColor.current
 
     if (bitmap != null) {
         Image(
             bitmap = bitmap,
             contentDescription = contentDescription,
             contentScale = ContentScale.Fit,
-            colorFilter = if (tint != Color.Unspecified) ColorFilter.tint(tint) else null,
-            modifier = modifier
+            colorFilter = if (effectiveTint != Color.Unspecified) ColorFilter.tint(effectiveTint) else null,
+            modifier = modifier.layout { measurable, constraints ->
+                val defaultPx = 24.dp.roundToPx()
+                val resolved = if (!constraints.hasFixedWidth && !constraints.hasFixedHeight) {
+                    Constraints.fixed(
+                        width = defaultPx.coerceIn(constraints.minWidth, constraints.maxWidth),
+                        height = defaultPx.coerceIn(constraints.minHeight, constraints.maxHeight)
+                    )
+                } else {
+                    constraints
+                }
+                val placeable = measurable.measure(resolved)
+                layout(placeable.width, placeable.height) {
+                    placeable.placeRelative(0, 0)
+                }
+            }
         )
     } else if (fallbackVector != null) {
         Icon(
             imageVector = fallbackVector,
             contentDescription = contentDescription,
-            tint = tint,
+            tint = effectiveTint,
             modifier = modifier
         )
     }

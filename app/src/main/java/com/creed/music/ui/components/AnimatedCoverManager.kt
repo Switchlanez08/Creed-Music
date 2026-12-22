@@ -86,13 +86,16 @@ object AnimatedCoverManager {
             }
     }
 
-    fun recyclePlayer(player: ExoPlayer) {
-        player.playWhenReady = false
-        player.stop()
-        player.clearMediaItems()
-        player.setVideoTextureView(null)
+    fun recyclePlayer(player: ExoPlayer, forceRelease: Boolean = false) {
+        val hasError = player.playerError != null
+        runCatching {
+            player.playWhenReady = false
+            player.stop()
+            player.clearMediaItems()
+            player.setVideoTextureView(null)
+        }
 
-        val shouldRelease = synchronized(playerPool) {
+        val shouldRelease = forceRelease || hasError || synchronized(playerPool) {
             if (playerPool.size < MAX_POOL_SIZE) {
                 playerPool.addLast(player)
                 false
@@ -101,7 +104,22 @@ object AnimatedCoverManager {
             }
         }
         if (shouldRelease) {
-            player.release()
+            runCatching { player.release() }
+        }
+    }
+
+    fun releaseAllPoolPlayers() {
+        synchronized(playerPool) {
+            while (playerPool.isNotEmpty()) {
+                val player = playerPool.removeFirst()
+                runCatching {
+                    player.playWhenReady = false
+                    player.stop()
+                    player.clearMediaItems()
+                    player.setVideoTextureView(null)
+                    player.release()
+                }
+            }
         }
     }
 
@@ -114,11 +132,67 @@ object AnimatedCoverManager {
                 StandaloneDatabaseProvider(appCtx)
             ).also { simpleCache = it }
         }
-        val upstreamFactory = DefaultDataSource.Factory(appCtx, DefaultHttpDataSource.Factory())
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setConnectTimeoutMs(8_000)
+            .setReadTimeoutMs(15_000)
+            .setAllowCrossProtocolRedirects(true)
+        JellyfinManager.api?.accessToken?.let { token ->
+            httpFactory.setDefaultRequestProperties(mapOf("X-Emby-Token" to token))
+        }
+        val upstreamFactory = DefaultDataSource.Factory(appCtx, httpFactory)
         return CacheDataSource.Factory()
             .setCache(cache)
             .setUpstreamDataSourceFactory(upstreamFactory)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    }
+
+    suspend fun getCachedMotionCoverFile(context: Context, imageUrl: String?): File? {
+        val mp4Url = resolveMotionCoverUrl(imageUrl) ?: return null
+        if (mp4Url.startsWith("file://")) {
+            return Uri.parse(mp4Url).path?.let { File(it) }?.takeIf { it.exists() }
+        }
+        val appCtx = context.applicationContext
+        return withContext(Dispatchers.IO) {
+            val outFile = File(appCtx.cacheDir, "export_motion_${mp4Url.hashCode()}.mp4")
+            if (outFile.exists() && outFile.length() > 1024L) return@withContext outFile
+            val tmpFile = File(appCtx.cacheDir, "export_motion_${mp4Url.hashCode()}.tmp")
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(mp4Url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8_000
+                    readTimeout = 15_000
+                    JellyfinManager.api?.accessToken?.let { token ->
+                        setRequestProperty("X-Emby-Token", token)
+                    }
+                }
+                if (conn.responseCode in 200..299) {
+                    conn.inputStream.use { input ->
+                        tmpFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    if (tmpFile.exists() && tmpFile.length() > 1024L) {
+                        if (outFile.exists()) outFile.delete()
+                        tmpFile.renameTo(outFile)
+                        return@withContext outFile
+                    }
+                }
+                tmpFile.delete()
+                null
+            } catch (t: Throwable) {
+                android.util.Log.e("AnimatedCoverManager", "getCachedMotionCoverFile failed for $mp4Url", t)
+                tmpFile.delete()
+                null
+            } finally {
+                runCatching { conn?.disconnect() }
+            }
+        }
+    }
+
+    fun isBatterySaverActive(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        return pm?.isPowerSaveMode == true
     }
 
     fun prewarm(context: Context, imageUrl: String?) {
@@ -162,26 +236,34 @@ object AnimatedCoverManager {
         val baseUrl = JellyfinManager.api?.baseUrl?.trimEnd('/') ?: return null
         val candidateUrl = "$baseUrl/MotionCover/$itemId"
 
-        if (verifiedMp4Urls.containsKey(candidateUrl)) {
-            return verifiedMp4Urls[candidateUrl]
-        }
+        verifiedMp4Urls[candidateUrl]?.let { return it }
 
         return withContext(Dispatchers.IO) {
+            var conn: HttpURLConnection? = null
             try {
-                val conn = (URL(candidateUrl).openConnection() as HttpURLConnection).apply {
+                conn = (URL(candidateUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     setRequestProperty("Range", "bytes=0-1")
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                    connectTimeout = 6_000
+                    readTimeout = 6_000
+                    JellyfinManager.api?.accessToken?.let { token ->
+                        setRequestProperty("X-Emby-Token", token)
+                    }
                 }
                 val code = conn.responseCode
-                conn.disconnect()
-                val valid = if (code in 200..299) candidateUrl else null
-                verifiedMp4Urls[candidateUrl] = valid
-                valid
+                if (code in 200..299) {
+                    verifiedMp4Urls[candidateUrl] = candidateUrl
+                    candidateUrl
+                } else {
+                    if (code == 404) {
+                        verifiedMp4Urls[candidateUrl] = null
+                    }
+                    null
+                }
             } catch (_: Throwable) {
-                verifiedMp4Urls[candidateUrl] = null
                 null
+            } finally {
+                runCatching { conn?.disconnect() }
             }
         }
     }
@@ -201,6 +283,22 @@ fun SingleAnimatedCover(
     var mp4Url by remember(imageUrl) { mutableStateOf<String?>(null) }
     var firstFrameRendered by remember(imageUrl) { mutableStateOf(false) }
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var isLifecycleStarted by remember { mutableStateOf(true) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            isLifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                AnimatedCoverManager.releaseAllPoolPlayers()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     val restrictData = AppSettingsManager.shouldRestrictBackgroundData(context)
     val hasOfflineMotion = remember(imageUrl) {
         val id = imageUrl?.let {
@@ -212,7 +310,7 @@ fun SingleAnimatedCover(
     val animatedArtOn = AppSettingsManager.animatedArtEnabled && (!restrictData || hasOfflineMotion)
     val reduceMotion = AppSettingsManager.reduceNowPlayingMotion
     val isNowPlaying = ownerId.startsWith("now_playing")
-    val isActivePlayback = animatedArtOn && (!AnimatedCoverManager.isNowPlayingOpen || isNowPlaying)
+    val isActivePlayback = animatedArtOn && isLifecycleStarted && (!AnimatedCoverManager.isNowPlayingOpen || isNowPlaying)
 
     // Smooth crossfade once the first decoded frame is ready
     val videoAlpha by animateFloatAsState(
@@ -260,15 +358,22 @@ fun SingleAnimatedCover(
             }
 
             DisposableEffect(exoPlayer) {
+                var failed = false
                 val listener = object : Player.Listener {
                     override fun onRenderedFirstFrame() {
                         firstFrameRendered = true
+                    }
+
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        android.util.Log.e("AnimatedCoverManager", "ExoPlayer error for $activeVideoUrl", error)
+                        failed = true
+                        firstFrameRendered = false
                     }
                 }
                 exoPlayer.addListener(listener)
                 onDispose {
                     exoPlayer.removeListener(listener)
-                    AnimatedCoverManager.recyclePlayer(exoPlayer)
+                    AnimatedCoverManager.recyclePlayer(exoPlayer, forceRelease = failed)
                 }
             }
 
