@@ -53,15 +53,7 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
     @Volatile
     private var lastAppliedVersion = -1
     private var preampLinear = 1.0
-    private var filters: List<BiquadState> = emptyList()
-
-    override fun isActive(): Boolean {
-        if (!super.isActive()) return false
-        if (!AutoEqManager.dspEnabledSnapshot) return false
-        val hasActiveBands = AutoEqManager.dspBandsSnapshot.any { abs(it.gainDb) > 0.01f }
-        val hasPreamp = abs(AutoEqManager.dspPreampSnapshot) > 0.01f
-        return hasActiveBands || hasPreamp
-    }
+    private var filters: Array<BiquadState> = emptyArray()
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat == AudioFormat.NOT_SET) {
@@ -89,18 +81,24 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         if (currentVersion == lastAppliedVersion) return
         lastAppliedVersion = currentVersion
 
-        if (!AutoEqManager.dspEnabledSnapshot) {
+        val bands = AutoEqManager.dspBandsSnapshot
+        val preampDb = AutoEqManager.dspPreampSnapshot
+        val isFlat = abs(preampDb) <= 0.01f && bands.all { abs(it.gainDb) <= 0.01f }
+        if (!AutoEqManager.dspEnabledSnapshot || isFlat) {
             preampLinear = 1.0
-            filters = emptyList()
+            filters = emptyArray()
             return
         }
 
-        preampLinear = 10.0.pow(AutoEqManager.dspPreampSnapshot.toDouble() / 20.0)
-        val activeBands = AutoEqManager.dspBandsSnapshot.filter { abs(it.gainDb) > 0.01f }
+        preampLinear = 10.0.pow(preampDb.toDouble() / 20.0)
         val sr = sampleRate.coerceAtLeast(8000).toDouble()
 
-        filters = activeBands.map { band ->
-            val state = BiquadState()
+        // Every band keeps its own slot (a 0 dB band passes audio unchanged), so history
+        // survives coefficient changes and dragging a slider doesn't click.
+        val previous = filters.takeIf { it.size == bands.size }
+        filters = Array(bands.size) { index ->
+            val band = bands[index]
+            val state = previous?.get(index) ?: BiquadState()
             val fc = band.freqHz.toDouble().coerceIn(10.0, sr * 0.48)
             val gain = band.gainDb.toDouble()
             val q = band.q.toDouble().coerceIn(0.1, 20.0)
@@ -175,11 +173,18 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
             else -> 4
         }
         val sampleCount = remainingBytes / bytesPerSample
+
+        // Bit-exact copy when there is nothing to apply to 16-bit audio
+        val bypass = !AutoEqManager.dspEnabledSnapshot || (filters.isEmpty() && abs(preampLinear - 1.0) < 1e-6)
+        if (bypass && encoding == C.ENCODING_PCM_16BIT) {
+            replaceOutputBuffer(remainingBytes).put(inputBuffer).flip()
+            return
+        }
+
         val outBuffer = replaceOutputBuffer(sampleCount * 2)
 
         val activeFilters = filters
         val pre = preampLinear
-        val bypass = !AutoEqManager.dspEnabledSnapshot || (activeFilters.isEmpty() && abs(pre - 1.0) < 1e-6)
 
         var ch = 0
         repeat(sampleCount) {
@@ -200,7 +205,8 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
                 rawSample
             } else {
                 var x = rawSample * pre
-                for (f in activeFilters) {
+                for (i in activeFilters.indices) {
+                    val f = activeFilters[i]
                     val y = f.b0 * x + f.b1 * f.x1[ch] + f.b2 * f.x2[ch] - f.a1 * f.y1[ch] - f.a2 * f.y2[ch]
                     f.x2[ch] = f.x1[ch]
                     f.x1[ch] = x
@@ -227,7 +233,7 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun onReset() {
-        filters = emptyList()
+        filters = emptyArray()
         lastAppliedVersion = -1
     }
 }

@@ -54,6 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.key
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -98,6 +101,12 @@ private val EqGray: Color
     @Composable get() = AppTheme.colors.faintInk
 private val EqGray2: Color
     @Composable get() = AppTheme.colors.softInk
+
+private val EqAccent: Color
+    @Composable get() = AppTheme.colors.accent
+
+private fun Modifier.groupCard(color: Color): Modifier =
+    fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(color).padding(horizontal = 16.dp)
 
 private fun signedDb(value: Float): String =
     String.format(Locale.US, "%+.1f", value).replace('-', '−')
@@ -156,10 +165,11 @@ internal fun EqualizerSubScreen(onBackClick: () -> Unit) {
                         .align(Alignment.CenterStart)
                         .size(44.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    com.creed.music.PackableIcon(
+                        iconKey = "nav_back",
                         contentDescription = "Back",
                         tint = EqWhite,
+                        fallbackVector = Icons.AutoMirrored.Filled.ArrowBack,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -193,7 +203,8 @@ internal fun EqualizerSubScreen(onBackClick: () -> Unit) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .groupCard(EqCard)
                             .height(72.dp)
                             .clickable { AutoEqManager.setEqEnabled(!eqEnabled) }
                     ) {
@@ -266,8 +277,8 @@ internal fun EqualizerSubScreen(onBackClick: () -> Unit) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .padding(top = 8.dp)
-                            .fillMaxWidth()
+                            .padding(top = 16.dp)
+                            .groupCard(EqCard)
                             .height(56.dp)
                             .clickable {
                                 val sessionId = PlayerManager.exoPlayer?.audioSessionId ?: 0
@@ -294,13 +305,14 @@ internal fun EqualizerSubScreen(onBackClick: () -> Unit) {
                         Text(
                             text = "Open System Equaliser",
                             fontSize = 17.sp,
-                            color = EqWhite,
+                            color = EqAccent,
                             modifier = Modifier.weight(1f)
                         )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        com.creed.music.PackableIcon(
+                            iconKey = "nav_chevron_right",
                             contentDescription = null,
                             tint = EqGray2,
+                            fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -313,8 +325,8 @@ internal fun EqualizerSubScreen(onBackClick: () -> Unit) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .padding(top = 8.dp)
-                            .fillMaxWidth()
+                            .padding(top = 16.dp, bottom = 8.dp)
+                            .groupCard(EqCard)
                             .height(56.dp)
                             .clickable { showProfileSearch = !showProfileSearch }
                     ) {
@@ -333,10 +345,11 @@ internal fun EqualizerSubScreen(onBackClick: () -> Unit) {
                             modifier = Modifier.width(150.dp),
                             textAlign = TextAlign.End
                         )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        com.creed.music.PackableIcon(
+                            iconKey = "nav_chevron_right",
                             contentDescription = null,
                             tint = EqGray2,
+                            fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             modifier = Modifier.padding(start = 4.dp).size(20.dp)
                         )
                     }
@@ -361,10 +374,11 @@ internal fun EqualizerSubScreen(onBackClick: () -> Unit) {
                                         .background(EqCard)
                                         .padding(horizontal = 12.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Search,
+                                    com.creed.music.PackableIcon(
+                                        iconKey = "nav_search",
                                         contentDescription = null,
                                         tint = EqGray,
+                                        fallbackVector = Icons.Filled.Search,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
@@ -461,8 +475,8 @@ internal fun EqualizerSubScreen(onBackClick: () -> Unit) {
                         )
                         Text(
                             text = "Reset",
-                            fontSize = 15.sp,
-                            color = EqGray2,
+                            fontSize = 17.sp,
+                            color = EqAccent,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable {
@@ -474,48 +488,52 @@ internal fun EqualizerSubScreen(onBackClick: () -> Unit) {
                     }
                 }
 
-                item(key = "eq_preamp") {
-                    EqBandRow(
-                        label = "Preamp",
-                        valueText = signedDb(preampDb),
-                        value = preampDb,
-                        min = -20f,
-                        max = 12f,
-                        centerFill = false
-                    ) { AutoEqManager.setPreamp(it) }
-                }
-
-                // Bands sorted low to high frequency (indices kept for updates)
-                val sortedBands = bands.asSequence().withIndex().sortedBy { (_, band) -> band.freqHz }.toList()
-                items(sortedBands, key = { (index) -> index }) { (index, band) ->
-                    val freqLabel = if (band.freqHz >= 1000f) {
-                        val khz = band.freqHz / 1000f
-                        if ((band.freqHz % 1000f) == 0f) "${band.freqHz.toInt() / 1000} kHz"
-                        else String.format(Locale.US, "%.1f kHz", khz)
-                    } else {
-                        "${band.freqHz.toInt()} Hz"
+                item(key = "eq_bands") {
+                    // Bands sorted low to high frequency (indices kept for updates)
+                    val sortedBands = bands.withIndex().sortedBy { (_, band) -> band.freqHz }
+                    Column(modifier = Modifier.groupCard(EqCard)) {
+                        EqBandRow(
+                            label = "Preamp",
+                            valueText = signedDb(preampDb),
+                            value = preampDb,
+                            min = -20f,
+                            max = 12f,
+                            centerFill = false
+                        ) { AutoEqManager.setPreamp(it) }
+                        sortedBands.forEach { (index, band) ->
+                            key(index) {
+                                HorizontalDivider(color = EqField, thickness = 0.7.dp)
+                                val freqLabel = if (band.freqHz >= 1000f) {
+                                    val khz = band.freqHz / 1000f
+                                    if ((band.freqHz % 1000f) == 0f) "${band.freqHz.toInt() / 1000} kHz"
+                                    else String.format(Locale.US, "%.1f kHz", khz)
+                                } else {
+                                    "${band.freqHz.toInt()} Hz"
+                                }
+                                val typeSuffix = if (band.type != EqFilterType.PK) " ${band.type.name}" else ""
+                                EqBandRow(
+                                    label = "$freqLabel$typeSuffix",
+                                    valueText = signedDb(band.gainDb),
+                                    value = band.gainDb,
+                                    min = -15f,
+                                    max = 15f,
+                                    centerFill = true
+                                ) { AutoEqManager.updateBandGain(index, it) }
+                            }
+                        }
                     }
-                    val typeSuffix = if (band.type != EqFilterType.PK) " ${band.type.name}" else ""
-                    EqBandRow(
-                        label = "$freqLabel$typeSuffix",
-                        valueText = signedDb(band.gainDb),
-                        value = band.gainDb,
-                        min = -15f,
-                        max = 15f,
-                        centerFill = true
-                    ) { AutoEqManager.updateBandGain(index, it) }
                 }
 
                 item(key = "eq_paste") {
                     Text(
                         text = "Paste AutoEq Text",
-                        fontSize = 15.sp,
-                        color = EqGray2,
+                        fontSize = 17.sp,
+                        color = EqAccent,
                         modifier = Modifier
-                            .padding(top = 4.dp)
-                            .fillMaxWidth()
+                            .padding(top = 16.dp)
+                            .groupCard(EqCard)
                             .clickable { showPasteDialog = true }
-                            .padding(vertical = 18.dp)
+                            .padding(vertical = 16.dp)
                     )
                 }
             }
@@ -577,7 +595,7 @@ internal fun EqualizerSubScreen(onBackClick: () -> Unit) {
                         }
                     }
                 ) {
-                    Text("Apply", color = EqWhite, fontWeight = FontWeight.Bold)
+                    Text("Apply", color = EqAccent, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -645,7 +663,7 @@ private fun EqFloatSlider(
 ) {
     val density = LocalDensity.current
     val trackColor = EqField
-    val fillColor = EqWhite
+    val fillColor = EqAccent
     val thumbSizeDp = 20.dp
     val thumbSizePx = with(density) { thumbSizeDp.toPx() }
     var widthPx by remember { mutableIntStateOf(0) }
@@ -703,8 +721,8 @@ private fun EqFloatSlider(
             modifier = Modifier
                 .offset { IntOffset((fraction * usableWidthPx).roundToInt(), 0) }
                 .size(thumbSizeDp)
-                .clip(CircleShape)
-                .background(EqWhite)
+                .shadow(3.dp, CircleShape)
+                .background(Color.White)
         )
     }
 }
