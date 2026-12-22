@@ -7,13 +7,13 @@
 [![Issues](https://img.shields.io/github/issues/Switchlanez08/Creed-Music?style=flat-square)](https://github.com/Switchlanez08/Creed-Music/issues)
 [![License: GPL-3.0](https://img.shields.io/github/license/Switchlanez08/Creed-Music?style=flat-square)](LICENSE)
 
-[Overview](#overview) • [Previews](#previews) • [Smart Playlists](#smart-playlists--playlist-studio) • [Server Plugin](#works-with) • [Download](#installation) • [Tech Stack](#technical-stack) • [Support](#support-the-project)
+[Overview](#overview) • [What’s New](#whats-new-in-v130) • [Previews](#previews) • [Smart Playlists](#smart-playlists--playlist-studio) • [Server Plugin](#works-with) • [Download](#installation) • [Tech Stack](#technical-stack) • [Support](#support-the-project)
 
 </div>
 
 ## Overview
 
-**Creed Music** is an open-source, native Android music and music-video client for **Jellyfin**. Built from the ground up with Jetpack Compose and Material 3, it brings modern streaming visuals to your self-hosted library—featuring **H.264 MP4 animated album covers**, **word-by-word TTML karaoke lyrics**, **integrated music video playback**, **TV/PC casting**, and **installable APK icon packs**, **rule-based smart playlists**, and a **dedicated landscape layout**.
+**Creed Music** is an open-source, native Android music and music-video client for **Jellyfin**. Built from the ground up with Jetpack Compose and Material 3, it brings modern streaming visuals to your self-hosted library—featuring **H.264 MP4 animated album covers**, **word-by-word TTML karaoke lyrics**, **integrated music video playback**, **TV/PC casting** (including **UPnP/DLNA** and **Jellyfin remote casting**), and **installable APK icon packs**, **rule-based smart playlists**, and a **dedicated landscape layout**.
 
 Core library browsing, standard LRC lyrics, music videos, and offline downloads work out of the box with Jellyfin, while animated MP4 covers, TTML lyrics, Essential album tagging, and real-world popularity rankings are powered by the companion open-source **[Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)**.
 
@@ -22,13 +22,21 @@ Core library browsing, standard LRC lyrics, music videos, and offline downloads 
 
 ---
 
-## Previews
-
-### Feature Highlights
+## What’s New in v1.3.0
 
 <p align="center">
-  <img src="screenshots/Features.png" width="100%" alt="Creed Music Feature Highlights: Synced lyrics, Personal home, Live radio, Music videos, Your library, and Artist pages">
+  <img src="screenshots/banners/whats-new-v1.3.0.jpg" width="100%" alt="What’s new in v1.3.0: Wrapped, lyrics translation and pronunciation, favourites filter, auto-download, library sync and casting">
 </p>
+
+- **Wrapped:** listening stats by month, year and all time
+- **Improved TTML lyrics** with translation and pronunciation
+- **Filter your library by favourites**
+- **Auto-download settings** and **improved library sync**
+- **UPnP/DLNA** and **Jellyfin remote casting**
+
+---
+
+## Previews
 
 ### Now Playing, Karaoke Lyrics & Video 🔌
 
@@ -38,15 +46,15 @@ Follow every syllable in real time with **TTML timed-text lyrics** powered by th
 > **Seamless Transitions:** Provide **both** a static cover and an H.264 MP4 cover for your artists and albums. For the smoothest visual transition when playback loads, make sure the **static cover is identical to the first frame of the MP4 file**.
 
 <p align="center">
-  <img src="screenshots/NowPlaying.png" width="100%" alt="Now playing, Synced lyrics, Queue & history, and Music videos">
+  <img src="screenshots/banners/01-animated-covers.jpg" width="100%" alt="Animated album covers">
 </p>
 
-### Album, Artist & Playlist Details 🔌
-
-Explore rich album pages with **Hi-Res Lossless** badges and motion covers, artist pages with **Top Songs**, **From** origin, **Born** dates, and bios, plus dynamic playlist views.
+<p align="center">
+  <img src="screenshots/banners/02-lyrics.jpg" width="100%" alt="Word-by-word lyrics and play queue">
+</p>
 
 <p align="center">
-  <img src="screenshots/Details.png" width="100%" alt="Album pages, Artist pages, Artist bio, and Playlists">
+  <img src="screenshots/banners/03-music-videos.jpg" width="100%" alt="Music videos">
 </p>
 
 ### Home, New Releases, Live Radio & Search
@@ -54,7 +62,7 @@ Explore rich album pages with **Hi-Res Lossless** badges and motion covers, arti
 Discover fresh releases and popular tracks in **New**, curated picks and stations on **Home**, tagged streams in **Live Radio**, and instant filtering across your library with **Search**.
 
 <p align="center">
-  <img src="screenshots/Explore.png" width="100%" alt="New releases, Home, Live radio, Your library, and Search">
+  <img src="screenshots/banners/04-discover.jpg" width="100%" alt="Home, new releases and genres">
 </p>
 
 ### Full Library & Offline Downloads
@@ -62,7 +70,11 @@ Discover fresh releases and popular tracks in **New**, curated picks and station
 Browse your **Music Videos**, **Playlists**, **Artists**, and **Songs**, or download tracks, albums, playlists, and videos for seamless offline listening.
 
 <p align="center">
-  <img src="screenshots/Library.png" width="100%" alt="Music videos, Playlists, Artists, Songs, and Downloads">
+  <img src="screenshots/banners/05-library.jpg" width="100%" alt="Library, songs and favourites">
+</p>
+
+<p align="center">
+  <img src="screenshots/banners/10-downloads.jpg" width="100%" alt="Download quality and auto-download settings">
 </p>
 
 ### Smart Playlists & Playlist Studio
@@ -70,7 +82,7 @@ Browse your **Music Videos**, **Playlists**, **Artists**, and **Songs**, or down
 Build playlists that fill themselves. The **Playlist Studio** lets you set a custom cover, a name and description, and choose where a playlist appears (**Top Picks**, **Mood**, **Stations**, **Artist Page**, or a **Genre** such as Pop, Hip-Hop, R&B, Rock, and more). Flip on **Smart Playlist** to create **All / Any match rules** (for example *Popular is Yes*, *Genre is Pop*, *Release Date newer than 1 year*), add **rule groups**, set a **song limit**, and choose how songs are **selected** (such as Random). A live preview shows how many songs currently match.
 
 <p align="center">
-  <img src="screenshots/SmartPlaylists.png" width="100%" alt="Playlist studio with custom cover and placement tags, and Smart rules with All/Any rules, limits and sorting">
+  <img src="screenshots/banners/07-smart-playlists.jpg" width="100%" alt="Smart playlists">
 </p>
 
 ### Landscape Layout
@@ -78,17 +90,31 @@ Build playlists that fill themselves. The **Playlist Studio** lets you set a cus
 Creed Music adapts to wide screens with side-by-side layouts: **Album pages** with the Lossless badge, bio, and track list, **Artist pages** with cover art, play button, and latest release, **Now Playing** with full controls and stream quality, **synced Lyrics beside the cover**, and the **Queue** with shuffle, repeat, and Continue Playing, plus options to save or clear it.
 
 <p align="center">
-  <img src="screenshots/Landscape.png" width="100%" alt="Landscape layout: Album pages, Artist pages, Now Playing, Lyrics, and Queue">
+  <img src="screenshots/banners/11-landscape.jpg" width="100%" alt="Landscape mode">
 </p>
 
 ### Audio Quality, Crossfade & Customization
 
-Choose separate **Wi-Fi** and **Mobile Data** streaming tiers (**High Efficiency AAC**, **High Quality AAC 256 kbps**, **Lossless**, and **Hi-Res Lossless** up to 24-bit/192 kHz) along with matching **download quality** tiers, each with data and storage estimates. Configure **Automatic, Manual, or Off Crossfade**, toggle **Sound Check** volume normalization, and switch between **Light, Dark, System themes, and custom APK Icon Packs**.
+Choose separate **Wi-Fi** and **Mobile Data** streaming tiers (**High Efficiency AAC**, **High Quality AAC 256 kbps**, **Lossless**, and **Hi-Res Lossless** up to 24-bit/192 kHz) along with matching **download quality** tiers, each with data and storage estimates. Configure **Automatic, Manual, or Off Crossfade**, toggle **Sound Check** volume normalization, shape your sound with the **Equaliser** (**AutoEq** headphone profiles or the system equaliser), and switch between **Light, Dark, System themes, and custom APK Icon Packs**.
 
 Customize the **Interface** with mini player gestures (**swipe to skip tracks**, hide the next/previous buttons) and a reorderable **navigation bar**, enable **Animated Art** for album, artist, and playlist artwork (with an option to **reduce Now Playing motion**), turn on **Adaptive Backgrounds** that match the artwork, and show custom **Artist Logos** on artist pages.
 
 <p align="center">
-  <img src="screenshots/Settings.png" width="100%" alt="Audio quality, Crossfade, Downloads, Themes, Animated art, and Settings">
+  <img src="screenshots/banners/08-autoeq-audio.jpg" width="100%" alt="AutoEq equaliser and lossless audio">
+</p>
+
+<p align="center">
+  <img src="screenshots/banners/09-customise.jpg" width="100%" alt="Interface and motion settings">
+</p>
+
+---
+
+### Wrapped
+
+Look back at your listening by month, year or all time.
+
+<p align="center">
+  <img src="screenshots/banners/06-wrapped.jpg" width="100%" alt="Wrapped listening stats">
 </p>
 
 ---
@@ -133,7 +159,7 @@ cd Creed-Music
 ## Privacy
 
 - **Zero tracking, ads, or analytics.**
-- **No external telemetry:** Creed Music communicates **only** with the Jellyfin server (and optional local Creed Cast receiver) that you connect to.
+- **No external telemetry:** Creed Music communicates **only** with the Jellyfin server you connect to, plus any device you choose to cast to.
 - Your server address, credentials, cache, and downloaded music stay strictly on your own device.
 - The source code is completely open for full transparency.
 
