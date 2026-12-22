@@ -193,10 +193,11 @@ fun GlobalAddToPlaylistSheet() {
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(colors.surfaceCard)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Add,
+                                com.creed.music.PackableIcon(
+                                    iconKey = "action_add",
                                     contentDescription = "New Playlist",
                                     tint = colors.accent,
+                                    fallbackVector = Icons.Filled.Add,
                                     modifier = Modifier.size(28.dp)
                                 )
                             }
@@ -252,10 +253,11 @@ fun GlobalAddToPlaylistSheet() {
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 } else {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                    com.creed.music.PackableIcon(
+                                        iconKey = "lib_playlists",
                                         contentDescription = null,
                                         tint = colors.faintInk,
+                                        fallbackVector = Icons.AutoMirrored.Filled.QueueMusic,
                                         modifier = Modifier.size(24.dp)
                                     )
                                 }

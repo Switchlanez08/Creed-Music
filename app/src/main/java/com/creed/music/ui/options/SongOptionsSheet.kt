@@ -74,6 +74,53 @@ fun GlobalSongOptionsSheet(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var isFavorite by remember(song.id) { mutableStateOf(JellyfinManager.isTrackFavorite(song.id)) }
+    var showDeleteConfirm by remember(song.id) { mutableStateOf(false) }
+
+    if (showDeleteConfirm) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            containerColor = colors.surfaceCard,
+            title = {
+                Text(
+                    text = "Delete Song?",
+                    fontWeight = FontWeight.Bold,
+                    color = colors.ink
+                )
+            },
+            text = {
+                Text(
+                    text = "\"${song.title}\" will be permanently removed from Creed Music and your Jellyfin server.",
+                    color = colors.softInk
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val targetSong = song
+                        showDeleteConfirm = false
+                        SongMenuManager.dismiss()
+                        JellyfinManager.appScope.launch {
+                            val ok = JellyfinManager.deleteSongFromLibrary(targetSong.id, targetSong.albumId)
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                Toast.makeText(
+                                    context,
+                                    if (ok) "Deleted \"${targetSong.title}\"" else "Could not delete from server (check Jellyfin delete permission)",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
+                ) {
+                    Text("Delete", color = Color(0xFFFF453A), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel", color = colors.ink)
+                }
+            }
+        )
+    }
 
     LaunchedEffect(song.id) {
         isFavorite = JellyfinManager.syncTrackFavoriteStatus(song.id)
@@ -126,10 +173,11 @@ fun GlobalSongOptionsSheet(
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.78f))
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
+                        PackableIcon(
+                            iconKey = "playback_play",
                             contentDescription = "Play",
                             tint = Color(0xFF1C1C1E),
+                            fallbackVector = Icons.Filled.PlayArrow,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -193,6 +241,7 @@ fun GlobalSongOptionsSheet(
             when (downloadState) {
                 is TrackDownloadState.Downloaded -> {
                     SongOptionMenuItem(
+                        iconKey = "action_delete",
                         icon = Icons.Outlined.DeleteOutline,
                         label = "Remove Download",
                         onClick = {
@@ -205,6 +254,7 @@ fun GlobalSongOptionsSheet(
                 is TrackDownloadState.Queued,
                 is TrackDownloadState.Downloading -> {
                     SongOptionMenuItem(
+                        iconKey = "action_download",
                         icon = Icons.Outlined.Download,
                         label = "Downloading...",
                         onClick = { SongMenuManager.dismiss() }
@@ -212,6 +262,7 @@ fun GlobalSongOptionsSheet(
                 }
                 is TrackDownloadState.NotDownloaded -> {
                     SongOptionMenuItem(
+                        iconKey = "action_download",
                         icon = Icons.Outlined.Download,
                         label = "Download",
                         onClick = {
@@ -226,6 +277,7 @@ fun GlobalSongOptionsSheet(
 
             // 2. Add to a Playlist...
             SongOptionMenuItem(
+                iconKey = "action_add",
                 icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
                 label = "Add to a Playlist...",
                 onClick = {
@@ -238,6 +290,7 @@ fun GlobalSongOptionsSheet(
             if (!hideQueueActions) {
                 // 3. Play Next
                 SongOptionMenuItem(
+                    iconKey = "playback_next",
                     icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
                     label = "Play Next",
                     onClick = {
@@ -248,6 +301,7 @@ fun GlobalSongOptionsSheet(
                 )
                 // 3b. Add to Queue
                 SongOptionMenuItem(
+                    iconKey = "action_add",
                     icon = Icons.Outlined.AddToQueue,
                     label = "Add to Queue",
                     onClick = {
@@ -259,6 +313,7 @@ fun GlobalSongOptionsSheet(
             }
             // 4. Share Song
             SongOptionMenuItem(
+                iconKey = "action_share",
                 icon = Icons.Outlined.Share,
                 label = "Share Song",
                 onClick = {
@@ -272,6 +327,7 @@ fun GlobalSongOptionsSheet(
             )
             // 5. Create Station
             SongOptionMenuItem(
+                iconKey = "playback_radio",
                 icon = Icons.Filled.Sensors,
                 label = "Create Station",
                 onClick = {
@@ -287,6 +343,7 @@ fun GlobalSongOptionsSheet(
             )
             // 6. Favourite
             SongOptionMenuItem(
+                iconKey = if (isFavorite) "rating_star_filled" else "rating_star",
                 icon = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
                 label = if (isFavorite) "Favourited" else "Favourite",
                 iconTint = colors.ink,
@@ -309,18 +366,34 @@ fun GlobalSongOptionsSheet(
                     SongMenuManager.dismiss()
                 }
             )
+            HorizontalDivider(
+                color = colors.divider,
+                thickness = 0.8.dp,
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
+            SongOptionMenuItem(
+                iconKey = "action_delete",
+                icon = Icons.Outlined.DeleteOutline,
+                label = "Delete from Library",
+                iconTint = Color(0xFFFF453A),
+                labelColor = Color(0xFFFF453A),
+                onClick = { showDeleteConfirm = true }
+            )
         }
     }
 }
 @Composable
 private fun SongOptionMenuItem(
+    iconKey: String,
     icon: ImageVector,
     label: String,
     iconTint: Color = Color.Unspecified,
+    labelColor: Color = Color.Unspecified,
     onClick: () -> Unit
 ) {
     val colors = AppTheme.colors
     val actualIconTint = if (iconTint == Color.Unspecified) colors.ink else iconTint
+    val actualLabelColor = if (labelColor == Color.Unspecified) colors.ink else labelColor
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -328,17 +401,18 @@ private fun SongOptionMenuItem(
             .clickable { onClick() }
             .padding(horizontal = 22.dp, vertical = 13.dp)
     ) {
-        Icon(
-            imageVector = icon,
+        PackableIcon(
+            iconKey = iconKey,
             contentDescription = label,
             tint = actualIconTint,
+            fallbackVector = icon,
             modifier = Modifier.size(23.dp)
         )
         Spacer(modifier = Modifier.width(18.dp))
         Text(
             text = label,
             fontSize = 16.sp,
-            color = AppTheme.colors.ink
+            color = actualLabelColor
         )
     }
 }

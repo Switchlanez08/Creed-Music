@@ -119,10 +119,11 @@ fun GlobalArtistOptionsSheet() {
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        Icon(
-                            imageVector = Icons.Filled.Person,
+                        PackableIcon(
+                            iconKey = "nav_account",
                             contentDescription = null,
                             tint = colors.softInk,
+                            fallbackVector = Icons.Filled.Person,
                             modifier = Modifier.size(30.dp)
                         )
                     }
@@ -144,6 +145,7 @@ fun GlobalArtistOptionsSheet() {
             HorizontalDivider(color = colors.divider, thickness = 0.8.dp)
 
             ArtistOptionMenuItem(
+                iconKey = "action_share",
                 icon = Icons.Outlined.Share,
                 label = "Share Artist",
                 onClick = {
@@ -156,6 +158,7 @@ fun GlobalArtistOptionsSheet() {
                 }
             )
             ArtistOptionMenuItem(
+                iconKey = if (isFavorite) "rating_star_filled" else "rating_star",
                 icon = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
                 label = if (isFavorite) "Favourited" else "Favourite",
                 iconTint = colors.ink,
@@ -195,6 +198,7 @@ fun GlobalArtistOptionsSheet() {
 
 @Composable
 private fun ArtistOptionMenuItem(
+    iconKey: String,
     icon: ImageVector,
     label: String,
     iconTint: Color = Color.Unspecified,
@@ -210,10 +214,11 @@ private fun ArtistOptionMenuItem(
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 22.dp, vertical = 14.dp)
     ) {
-        Icon(
-            imageVector = icon,
+        PackableIcon(
+            iconKey = iconKey,
             contentDescription = label,
             tint = if (enabled) actualIconTint else actualIconTint.copy(alpha = 0.4f),
+            fallbackVector = icon,
             modifier = Modifier.size(23.dp)
         )
         Spacer(modifier = Modifier.width(18.dp))

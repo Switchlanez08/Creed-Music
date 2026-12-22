@@ -64,7 +64,8 @@ data class AlbumMenuTarget(
     val isFavorite: Boolean = false,
     val isEssential: Boolean = false,
     val onFavoriteChanged: ((Boolean) -> Unit)? = null,
-    val onEssentialChanged: ((Boolean) -> Unit)? = null
+    val onEssentialChanged: ((Boolean) -> Unit)? = null,
+    val onAlbumDeleted: (() -> Unit)? = null
 )
 
 object AlbumMenuManager {
@@ -103,6 +104,58 @@ fun GlobalAlbumOptionsSheet() {
     var loadedDetail by remember(album.id, album.title) { mutableStateOf<JellyfinAlbumDetail?>(null) }
     var isFavorite by remember(album.id, album.title) { mutableStateOf(album.isFavorite) }
     var isEssential by remember(album.id, album.title) { mutableStateOf(album.isEssential) }
+    var showDeleteConfirm by remember(album.id, album.title) { mutableStateOf(false) }
+
+    if (showDeleteConfirm) {
+        val targetId = loadedDetail?.id ?: album.id
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            containerColor = colors.surfaceCard,
+            title = {
+                Text(
+                    text = "Delete Album?",
+                    fontWeight = FontWeight.Bold,
+                    color = colors.ink
+                )
+            },
+            text = {
+                Text(
+                    text = "\"${loadedDetail?.title ?: album.title}\" and all of its tracks will be permanently removed from Creed Music and your Jellyfin server.",
+                    color = colors.softInk
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val titleCopy = loadedDetail?.title ?: album.title
+                        val onDeletedCb = album.onAlbumDeleted
+                        showDeleteConfirm = false
+                        AlbumMenuManager.dismiss()
+                        if (targetId != null) {
+                            JellyfinManager.appScope.launch {
+                                val ok = JellyfinManager.deleteAlbumFromLibrary(targetId)
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    if (ok) {
+                                        Toast.makeText(context, "Deleted \"$titleCopy\"", Toast.LENGTH_SHORT).show()
+                                        onDeletedCb?.invoke()
+                                    } else {
+                                        Toast.makeText(context, "Could not delete from server (check Jellyfin delete permission)", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Text("Delete", color = Color(0xFFFF453A), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel", color = colors.ink)
+                }
+            }
+        )
+    }
 
     LaunchedEffect(album.id) {
         if (album.id != null) {
@@ -224,6 +277,7 @@ fun GlobalAlbumOptionsSheet() {
             val allDownloaded = albumTracks.isNotEmpty() && albumTracks.all { DownloadManager.isDownloaded(it.id) }
 
             GlobalAlbumMenuItem(
+                iconKey = if (allDownloaded) "action_delete" else "action_download",
                 icon = if (allDownloaded) Icons.Outlined.Delete else Icons.Outlined.ArrowDownward,
                 label = if (allDownloaded) "Remove Download" else "Download",
                 onClick = {
@@ -256,6 +310,7 @@ fun GlobalAlbumOptionsSheet() {
                 }
             )
             GlobalAlbumMenuItem(
+                iconKey = "action_add",
                 icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
                 label = "Add to a Playlist...",
                 onClick = {
@@ -276,6 +331,7 @@ fun GlobalAlbumOptionsSheet() {
                 }
             )
             GlobalAlbumMenuItem(
+                iconKey = "playback_next",
                 icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
                 label = "Play Next",
                 onClick = {
@@ -308,6 +364,7 @@ fun GlobalAlbumOptionsSheet() {
                 }
             )
             GlobalAlbumMenuItem(
+                iconKey = "action_add",
                 icon = Icons.Outlined.AddToQueue,
                 label = "Add to Queue",
                 onClick = {
@@ -340,6 +397,7 @@ fun GlobalAlbumOptionsSheet() {
                 }
             )
             GlobalAlbumMenuItem(
+                iconKey = "action_share",
                 icon = Icons.Outlined.Share,
                 label = "Share Album",
                 onClick = {
@@ -381,6 +439,7 @@ fun GlobalAlbumOptionsSheet() {
                 }
             )
             GlobalAlbumMenuItem(
+                iconKey = "playback_essential",
                 icon = if (isEssential) Icons.Filled.Verified else Icons.Outlined.Verified,
                 label = if (isEssential) "Essential Album" else "Mark as Essential",
                 iconTint = if (isEssential) colors.accent else colors.ink,
@@ -408,19 +467,36 @@ fun GlobalAlbumOptionsSheet() {
                     AlbumMenuManager.dismiss()
                 }
             )
+            if ((loadedDetail?.id ?: album.id) != null) {
+                HorizontalDivider(
+                    color = colors.divider,
+                    thickness = 0.8.dp,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+                GlobalAlbumMenuItem(
+                    iconKey = "action_delete",
+                    icon = Icons.Outlined.Delete,
+                    label = "Delete from Library",
+                    iconTint = Color(0xFFFF453A),
+                    labelColor = Color(0xFFFF453A),
+                    onClick = { showDeleteConfirm = true }
+                )
+            }
         }
     }
 }
 @Composable
 private fun GlobalAlbumMenuItem(
-    icon: ImageVector? = null,
-    iconKey: String? = null,
+    iconKey: String,
+    icon: ImageVector,
     label: String,
     iconTint: Color = Color.Unspecified,
+    labelColor: Color = Color.Unspecified,
     onClick: () -> Unit
 ) {
     val colors = AppTheme.colors
     val actualIconTint = if (iconTint == Color.Unspecified) colors.ink else iconTint
+    val actualLabelColor = if (labelColor == Color.Unspecified) colors.ink else labelColor
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -428,27 +504,18 @@ private fun GlobalAlbumMenuItem(
             .clickable { onClick() }
             .padding(horizontal = 22.dp, vertical = 13.dp)
     ) {
-        if (iconKey != null) {
-            PackableIcon(
-                iconKey = iconKey,
-                contentDescription = label,
-                tint = actualIconTint,
-                fallbackVector = icon ?: Icons.Filled.Album,
-                modifier = Modifier.size(23.dp)
-            )
-        } else if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = actualIconTint,
-                modifier = Modifier.size(23.dp)
-            )
-        }
+        PackableIcon(
+            iconKey = iconKey,
+            contentDescription = label,
+            tint = actualIconTint,
+            fallbackVector = icon,
+            modifier = Modifier.size(23.dp)
+        )
         Spacer(modifier = Modifier.width(18.dp))
         Text(
             text = label,
             fontSize = 16.sp,
-            color = AppTheme.colors.ink
+            color = actualLabelColor
         )
     }
 }

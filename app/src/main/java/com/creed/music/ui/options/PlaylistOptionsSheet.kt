@@ -192,10 +192,11 @@ fun GlobalPlaylistOptionsSheet() {
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                        PackableIcon(
+                            iconKey = "lib_playlists",
                             contentDescription = null,
                             tint = colors.softInk,
+                            fallbackVector = Icons.AutoMirrored.Filled.QueueMusic,
                             modifier = Modifier.size(28.dp)
                         )
                     }
@@ -206,10 +207,11 @@ fun GlobalPlaylistOptionsSheet() {
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.78f))
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
+                        PackableIcon(
+                            iconKey = "playback_play",
                             contentDescription = "Play Playlist",
                             tint = Color(0xFF1C1C1E),
+                            fallbackVector = Icons.Filled.PlayArrow,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -242,6 +244,7 @@ fun GlobalPlaylistOptionsSheet() {
             HorizontalDivider(color = colors.divider, thickness = 0.8.dp)
 
             PlaylistOptionMenuItem(
+                iconKey = "action_download",
                 icon = Icons.Outlined.ArrowDownward,
                 label = "Download",
                 onClick = {
@@ -260,6 +263,7 @@ fun GlobalPlaylistOptionsSheet() {
             )
 
             PlaylistOptionMenuItem(
+                iconKey = "action_add",
                 icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
                 label = "Add to a Playlist...",
                 onClick = {
@@ -269,6 +273,7 @@ fun GlobalPlaylistOptionsSheet() {
                 }
             )
             PlaylistOptionMenuItem(
+                iconKey = "playback_next",
                 icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
                 label = "Play Next",
                 onClick = {
@@ -286,6 +291,7 @@ fun GlobalPlaylistOptionsSheet() {
                 }
             )
             PlaylistOptionMenuItem(
+                iconKey = "action_add",
                 icon = Icons.Outlined.AddToQueue,
                 label = "Add to Queue",
                 onClick = {
@@ -303,6 +309,7 @@ fun GlobalPlaylistOptionsSheet() {
                 }
             )
             PlaylistOptionMenuItem(
+                iconKey = "action_share",
                 icon = Icons.Outlined.Share,
                 label = "Share Playlist",
                 onClick = {
@@ -315,6 +322,7 @@ fun GlobalPlaylistOptionsSheet() {
                 }
             )
             PlaylistOptionMenuItem(
+                iconKey = if (isFavorite) "rating_star_filled" else "rating_star",
                 icon = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
                 label = if (isFavorite) "Favourited" else "Favourite",
                 iconTint = colors.ink,
@@ -341,6 +349,7 @@ fun GlobalPlaylistOptionsSheet() {
             )
 
             PlaylistOptionMenuItem(
+                iconKey = "action_edit",
                 icon = Icons.Outlined.Edit,
                 label = "Edit Playlist",
                 onClick = {
@@ -360,6 +369,7 @@ fun GlobalPlaylistOptionsSheet() {
             )
 
             PlaylistOptionMenuItem(
+                iconKey = "action_delete",
                 icon = Icons.Outlined.DeleteOutline,
                 label = "Delete Playlist",
                 iconTint = Color(0xFFFF453A),
@@ -372,6 +382,7 @@ fun GlobalPlaylistOptionsSheet() {
 }
 @Composable
 private fun PlaylistOptionMenuItem(
+    iconKey: String,
     icon: ImageVector,
     label: String,
     iconTint: Color = Color.Unspecified,
@@ -386,10 +397,11 @@ private fun PlaylistOptionMenuItem(
             .clickable { onClick() }
             .padding(horizontal = 22.dp, vertical = 13.dp)
     ) {
-        Icon(
-            imageVector = icon,
+        PackableIcon(
+            iconKey = iconKey,
             contentDescription = label,
             tint = actualIconTint,
+            fallbackVector = icon,
             modifier = Modifier.size(23.dp)
         )
         Spacer(modifier = Modifier.width(18.dp))

@@ -134,10 +134,11 @@ fun GlobalMusicVideoOptionsSheet() {
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.8f))
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
+                        PackableIcon(
+                            iconKey = "playback_play",
                             contentDescription = "Play Video",
                             tint = Color(0xFF1C1C1E),
+                            fallbackVector = Icons.Filled.PlayArrow,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -192,6 +193,7 @@ fun GlobalMusicVideoOptionsSheet() {
             HorizontalDivider(color = colors.divider, thickness = 0.8.dp)
 
             MusicVideoOptionMenuItem(
+                iconKey = "action_add",
                 icon = Icons.Outlined.Add,
                 label = "Add to Library",
                 onClick = {
@@ -200,6 +202,7 @@ fun GlobalMusicVideoOptionsSheet() {
                 }
             )
             MusicVideoOptionMenuItem(
+                iconKey = "action_add",
                 icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
                 label = "Add to a Playlist...",
                 onClick = {
@@ -209,6 +212,7 @@ fun GlobalMusicVideoOptionsSheet() {
                 }
             )
             MusicVideoOptionMenuItem(
+                iconKey = "playback_next",
                 icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
                 label = "Play Next",
                 onClick = {
@@ -228,6 +232,7 @@ fun GlobalMusicVideoOptionsSheet() {
                 }
             )
             MusicVideoOptionMenuItem(
+                iconKey = "action_share",
                 icon = Icons.Outlined.Share,
                 label = "Share Video",
                 onClick = {
@@ -241,6 +246,7 @@ fun GlobalMusicVideoOptionsSheet() {
                 }
             )
             MusicVideoOptionMenuItem(
+                iconKey = if (isFavorite) "rating_star_filled" else "rating_star",
                 icon = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
                 label = if (isFavorite) "Favourited" else "Favourite",
                 iconTint = colors.ink,
@@ -260,6 +266,7 @@ fun GlobalMusicVideoOptionsSheet() {
                 }
             )
             MusicVideoOptionMenuItem(
+                iconKey = "action_thumb_down",
                 icon = Icons.Outlined.ThumbDown,
                 label = "Suggest Less",
                 onClick = { MusicVideoMenuManager.dismiss() }
@@ -269,6 +276,7 @@ fun GlobalMusicVideoOptionsSheet() {
 }
 @Composable
 private fun MusicVideoOptionMenuItem(
+    iconKey: String,
     icon: ImageVector,
     label: String,
     iconTint: Color = Color.Unspecified,
@@ -283,10 +291,11 @@ private fun MusicVideoOptionMenuItem(
             .clickable { onClick() }
             .padding(horizontal = 22.dp, vertical = 14.dp)
     ) {
-        Icon(
-            imageVector = icon,
+        PackableIcon(
+            iconKey = iconKey,
             contentDescription = label,
             tint = actualIconTint,
+            fallbackVector = icon,
             modifier = Modifier.size(23.dp)
         )
         Spacer(modifier = Modifier.width(18.dp))
