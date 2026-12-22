@@ -62,8 +62,17 @@ fun SongScreen(
     var songs by remember { mutableStateOf<List<PlayingTrack>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion, DownloadManager.downloadedTracks.size) {
-        if (downloadedOnly) {
+    val favoritesOnly = AppSettingsManager.libraryFavoritesOnly
+
+    LaunchedEffect(downloadedOnly, favoritesOnly, JellyfinManager.favoriteVersion, LibrarySyncManager.syncVersion, DownloadManager.downloadedTracks.size) {
+        if (favoritesOnly && !downloadedOnly) {
+            val localFavs = JellyfinManager.getFavoriteSongsSorted(forceNetwork = false)
+            if (localFavs.isNotEmpty()) {
+                songs = localFavs
+                isLoading = false
+            }
+            songs = JellyfinManager.getFavoriteSongsSorted(forceNetwork = true)
+        } else if (downloadedOnly) {
             songs = DownloadManager.downloadedTracks.values
                 .filter { !it.isVideo }
                 .sortedBy { it.title.lowercase() }
@@ -94,10 +103,11 @@ fun SongScreen(
                 onClick = onBackClick,
                 modifier = Modifier.padding(start = 8.dp, top = 8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                com.creed.music.PackableIcon(
+                    iconKey = "nav_back",
                     contentDescription = "Back",
-                    tint = colors.ink
+                    tint = colors.ink,
+                    fallbackVector = Icons.AutoMirrored.Filled.ArrowBack
                 )
             }
         }
@@ -234,10 +244,11 @@ fun SwipeableSongRow(
             ) {
                 if (isPlayNext) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
+                        com.creed.music.PackableIcon(
+                            iconKey = "playback_next",
                             contentDescription = "Play Next",
                             tint = colors.ink,
+                            fallbackVector = Icons.AutoMirrored.Filled.PlaylistPlay,
                             modifier = Modifier.size(24.dp)
                         )
                         Text(
@@ -257,10 +268,11 @@ fun SwipeableSongRow(
                             color = colors.ink,
                             modifier = Modifier.padding(end = 8.dp)
                         )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                        com.creed.music.PackableIcon(
+                            iconKey = "action_add",
                             contentDescription = "Add to Queue",
                             tint = colors.ink,
+                            fallbackVector = Icons.AutoMirrored.Filled.QueueMusic,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -328,10 +340,11 @@ fun LibrarySongRow(
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = 0.45f))
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Equalizer,
+                        com.creed.music.PackableIcon(
+                            iconKey = "playback_equalizer",
                             contentDescription = "Playing",
                             tint = Color.White,
+                            fallbackVector = Icons.Filled.Equalizer,
                             modifier = Modifier.size(20.dp)
                         )
                     }

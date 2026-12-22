@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -69,20 +70,54 @@ fun PlaylistScreen(
         )
     }
 
-    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion, reloadTrigger, DownloadManager.downloadedTracks.size) {
-        val allPlaylists = JellyfinManager.getPlaylists(forceNetwork = false)
-        playlists = if (downloadedOnly) {
-            allPlaylists.filter { pl ->
-                val cachedDetail = LocalSnapshotCache.getOrFetch<JellyfinPlaylistDetail>(
-                    key = "playlist_detail_v3_${pl.id}",
-                    forceNetwork = false
-                ) { null }
-                val tracks = cachedDetail?.tracks.orEmpty()
-                tracks.isNotEmpty() && tracks.all { DownloadManager.isDownloaded(it.id) }
+    val favoritesOnly = AppSettingsManager.libraryFavoritesOnly
+
+    LaunchedEffect(downloadedOnly, favoritesOnly, JellyfinManager.favoriteVersion, LibrarySyncManager.syncVersion, reloadTrigger, DownloadManager.downloadedTracks.size) {
+        suspend fun assemble(base: List<JellyfinPlaylist>, favSongs: List<PlayingTrack>): List<JellyfinPlaylist> {
+            val filteredBase = if (downloadedOnly) {
+                base.filter { pl ->
+                    val cachedDetail = LocalSnapshotCache.getOrFetch<JellyfinPlaylistDetail>(
+                        key = "playlist_detail_v3_${pl.id}",
+                        forceNetwork = false
+                    ) { null }
+                    val tracks = cachedDetail?.tracks.orEmpty()
+                    tracks.isNotEmpty() && tracks.all { DownloadManager.isDownloaded(it.id) }
+                }
+            } else base
+
+            val favVirtual = if (!downloadedOnly && favSongs.isNotEmpty()) {
+                listOf(
+                    JellyfinPlaylist(
+                        id = JellyfinManager.FAVOURITE_SONGS_PLAYLIST_ID,
+                        title = "Favourite Songs",
+                        songCount = favSongs.size,
+                        imageUrl = favSongs.firstOrNull()?.imageUrl
+                    )
+                )
+            } else emptyList()
+
+            return favVirtual + filteredBase.filterNot {
+                it.id == JellyfinManager.FAVOURITE_SONGS_PLAYLIST_ID ||
+                        it.title.equals("Favourite Songs", ignoreCase = true)
             }
-        } else {
-            allPlaylists
         }
+
+        // 1. Instant local cache paint (0ms)
+        val cachedBase = JellyfinManager.getPlaylists(forceNetwork = false)
+        val cachedFavs = if (!downloadedOnly) JellyfinManager.getFavoriteSongsSorted(forceNetwork = false) else emptyList()
+        if (cachedBase.isNotEmpty() || cachedFavs.isNotEmpty()) {
+            playlists = assemble(cachedBase, cachedFavs)
+            isLoading = false
+        }
+
+        // 2. Background refresh for fresh counts & favourite playlists
+        val freshBase = if (favoritesOnly && !downloadedOnly) {
+            JellyfinManager.getFavoritePlaylists()
+        } else {
+            JellyfinManager.getPlaylists(forceNetwork = cachedBase.isEmpty())
+        }
+        val freshFavs = if (!downloadedOnly) JellyfinManager.getFavoriteSongsSorted(forceNetwork = true) else emptyList()
+        playlists = assemble(freshBase, freshFavs)
         isLoading = false
     }
 
@@ -109,10 +144,11 @@ fun PlaylistScreen(
                     modifier = Modifier
                         .size(38.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    com.creed.music.PackableIcon(
+                        iconKey = "nav_back",
                         contentDescription = "Back",
                         tint = colors.ink,
+                        fallbackVector = Icons.AutoMirrored.Filled.ArrowBack,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -125,10 +161,11 @@ fun PlaylistScreen(
                 modifier = Modifier
                     .size(38.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                com.creed.music.PackableIcon(
+                    iconKey = "action_add",
                     contentDescription = "Create New Playlist",
                     tint = colors.ink,
+                    fallbackVector = Icons.AutoMirrored.Filled.PlaylistAdd,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -181,6 +218,7 @@ fun PlaylistScreen(
                         title = playlist.title,
                         songCount = playlist.songCount,
                         imageUrl = playlist.imageUrl,
+                        isFavouritePlaylist = playlist.id == JellyfinManager.FAVOURITE_SONGS_PLAYLIST_ID,
                         onClick = {
                             focusManager.clearFocus(force = true)
                             keyboardController?.hide()
@@ -199,6 +237,7 @@ fun PlaylistRow(
     title: String,
     songCount: Int,
     imageUrl: String?,
+    isFavouritePlaylist: Boolean = false,
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {}
 ) {
@@ -219,27 +258,54 @@ fun PlaylistRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.surfaceCard)
-            ) {
-                if (imageUrl != null) {
-                    StaticOriginalImage(
-                        imageUrl = imageUrl,
-                        contentDescription = title,
-                        contentScale = ContentScale.Crop,
+            if (isFavouritePlaylist) {
+                com.creed.music.wrapped.media.AnimatedReplayCover(
+                    colors = listOf(
+                        Color(0xFFFF2D55),
+                        Color(0xFFFF6B35),
+                        Color(0xFF9C1F3B)
+                    ),
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = null,
-                        tint = colors.softInk,
-                        modifier = Modifier.size(28.dp)
-                    )
+                    ) {
+                        com.creed.music.PackableIcon(
+                            iconKey = "rating_star_filled",
+                            contentDescription = title,
+                            tint = Color.White,
+                            fallbackVector = Icons.Filled.Star,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceCard)
+                ) {
+                    if (imageUrl != null) {
+                        StaticOriginalImage(
+                            imageUrl = imageUrl,
+                            contentDescription = title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        com.creed.music.PackableIcon(
+                            iconKey = "lib_playlists",
+                            contentDescription = null,
+                            tint = colors.softInk,
+                            fallbackVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
                 }
             }
 
@@ -266,10 +332,11 @@ fun PlaylistRow(
                 }
             }
 
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            com.creed.music.PackableIcon(
+                iconKey = "nav_chevron_right",
                 contentDescription = null,
-                tint = colors.softInk
+                tint = colors.softInk,
+                fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
             )
         }
 

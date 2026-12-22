@@ -127,10 +127,11 @@ fun MusicVideoScreen(
                 },
                 modifier = Modifier.padding(start = 8.dp, top = 8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                com.creed.music.PackableIcon(
+                    iconKey = "nav_back",
                     contentDescription = "Back",
-                    tint = colors.ink
+                    tint = colors.ink,
+                    fallbackVector = Icons.AutoMirrored.Filled.ArrowBack
                 )
             }
         }
@@ -266,10 +267,11 @@ private fun LibraryMusicVideoCard(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                Icon(
-                    imageVector = Icons.Filled.MusicVideo,
+                com.creed.music.PackableIcon(
+                    iconKey = "lib_music_videos",
                     contentDescription = null,
                     tint = colors.softInk,
+                    fallbackVector = Icons.Filled.MusicVideo,
                     modifier = Modifier.size(32.dp)
                 )
             }

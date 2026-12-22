@@ -54,8 +54,12 @@ fun ArtistScreen(
     var artists by remember { mutableStateOf<List<JellyfinArtist>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion, DownloadManager.downloadedTracks.size) {
-        artists = if (downloadedOnly) {
+    val favoritesOnly = AppSettingsManager.libraryFavoritesOnly
+
+    LaunchedEffect(downloadedOnly, favoritesOnly, JellyfinManager.favoriteVersion, LibrarySyncManager.syncVersion, DownloadManager.downloadedTracks.size) {
+        artists = if (favoritesOnly && !downloadedOnly) {
+            JellyfinManager.getFavoriteArtists()
+        } else if (downloadedOnly) {
             val allArtists = JellyfinManager.getArtists(forceNetwork = false)
             val downloadedArtistNames = DownloadManager.downloadedTracks.values
                 .flatMap { it.artist.split(",", ";", "/", "&", " feat. ", " ft. ") }
@@ -85,10 +89,11 @@ fun ArtistScreen(
                 onClick = onBackClick,
                 modifier = Modifier.padding(start = 8.dp, top = 8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                com.creed.music.PackableIcon(
+                    iconKey = "nav_back",
                     contentDescription = "Back",
-                    tint = colors.ink
+                    tint = colors.ink,
+                    fallbackVector = Icons.AutoMirrored.Filled.ArrowBack
                 )
             }
         }
@@ -195,10 +200,11 @@ fun ArtistRow(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    Icon(
-                        imageVector = Icons.Filled.Person,
+                    com.creed.music.PackableIcon(
+                        iconKey = "nav_account",
                         contentDescription = null,
                         tint = colors.softInk,
+                        fallbackVector = Icons.Filled.Person,
                         modifier = Modifier.size(28.dp)
                     )
                 }
@@ -216,10 +222,11 @@ fun ArtistRow(
                     .padding(horizontal = 14.dp)
             )
 
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            com.creed.music.PackableIcon(
+                iconKey = "nav_chevron_right",
                 contentDescription = null,
-                tint = colors.softInk
+                tint = colors.softInk,
+                fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
             )
         }
 

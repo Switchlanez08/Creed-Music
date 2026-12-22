@@ -60,8 +60,13 @@ fun AlbumScreen(
     var albums by remember { mutableStateOf<List<JellyfinAlbum>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(downloadedOnly, LibrarySyncManager.syncVersion, DownloadManager.downloadedTracks.size) {
-        if (downloadedOnly) {
+    val favoritesOnly = AppSettingsManager.libraryFavoritesOnly
+
+    LaunchedEffect(downloadedOnly, favoritesOnly, JellyfinManager.favoriteVersion, LibrarySyncManager.syncVersion, DownloadManager.downloadedTracks.size) {
+        if (favoritesOnly && !downloadedOnly) {
+            albums = JellyfinManager.getFavoriteAlbums()
+        } else if (downloadedOnly) {
+
             albums = DownloadManager.downloadedTracks.values
                 .filter { !it.isVideo }
                 .groupBy { it.albumId?.toString() ?: it.albumTitle.ifBlank { "Single" }.lowercase() }
@@ -103,10 +108,11 @@ fun AlbumScreen(
                 onClick = onBackClick,
                 modifier = Modifier.padding(start = 8.dp, top = 8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                com.creed.music.PackableIcon(
+                    iconKey = "nav_back",
                     contentDescription = "Back",
-                    tint = colors.ink
+                    tint = colors.ink,
+                    fallbackVector = Icons.AutoMirrored.Filled.ArrowBack
                 )
             }
         }
@@ -252,9 +258,10 @@ fun PlayShuffleRow(
                 .weight(1f)
                 .height(48.dp)
         ) {
-            Icon(
-                imageVector = Icons.Filled.PlayArrow,
+            com.creed.music.PackableIcon(
+                iconKey = "playback_play",
                 contentDescription = "Play",
+                fallbackVector = Icons.Filled.PlayArrow,
                 modifier = Modifier.size(20.dp)
             )
             Text(
@@ -276,9 +283,10 @@ fun PlayShuffleRow(
                 .weight(1f)
                 .height(48.dp)
         ) {
-            Icon(
-                imageVector = Icons.Filled.Shuffle,
+            com.creed.music.PackableIcon(
+                iconKey = "playback_shuffle",
                 contentDescription = "Shuffle",
+                fallbackVector = Icons.Filled.Shuffle,
                 modifier = Modifier.size(20.dp)
             )
             Text(

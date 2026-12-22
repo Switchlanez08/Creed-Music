@@ -94,10 +94,11 @@ fun DownloadedScreen(
                     onClick = onBackClick,
                     modifier = Modifier.align(Alignment.CenterStart)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    com.creed.music.PackableIcon(
+                        iconKey = "nav_back",
                         contentDescription = "Back",
-                        tint = colors.ink
+                        tint = colors.ink,
+                        fallbackVector = Icons.AutoMirrored.Filled.ArrowBack
                     )
                 }
             }
@@ -224,10 +225,11 @@ private fun DownloadedCategoryRow(
                     .weight(1f)
                     .padding(start = 14.dp)
             )
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            com.creed.music.PackableIcon(
+                iconKey = "nav_chevron_right",
                 contentDescription = null,
-                tint = colors.softInk
+                tint = colors.softInk,
+                fallbackVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
             )
         }
         HorizontalDivider(
