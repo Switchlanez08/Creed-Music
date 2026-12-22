@@ -18,7 +18,7 @@
 Core library browsing, standard LRC lyrics, music videos, and offline downloads work out of the box with Jellyfin, while animated MP4 covers, TTML lyrics, Essential album tagging, and real-world popularity rankings are powered by the companion open-source **[Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)**.
 
 > [!IMPORTANT]
-> **Built and tested on Jellyfin 12.4 and Android 13+.** Requires a running Jellyfin server.
+> **Built and tested on Jellyfin 12.4 and Android 9+.** Requires a running Jellyfin server.
 
 ---
 
@@ -169,7 +169,7 @@ cd Creed-Music
 
 <div align="center">
 
-![Android 13+](https://img.shields.io/badge/Android-13%2B-green?logo=android&style=flat-square)
+![Android 9+](https://img.shields.io/badge/Android-9%2B-green?logo=android&style=flat-square)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-purple?logo=kotlin&style=flat-square)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-2026.11.01-blue?logo=jetpackcompose&style=flat-square)
 ![Jellyfin 12.4+](https://img.shields.io/badge/Jellyfin-12.4%2B-purple?logo=jellyfin&style=flat-square)
