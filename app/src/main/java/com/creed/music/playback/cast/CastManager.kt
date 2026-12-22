@@ -12,6 +12,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.time.Duration.Companion.milliseconds
@@ -104,29 +106,47 @@ object PcCastManager {
     }
 
     private var webSocket: WebSocket? = null
+    private var scanJob: Job? = null
     private var syncJob: Job? = null
+    private var dlnaLoadJob: Job? = null
+    private var dlnaLoadGeneration = 0
     private var lastLoadedTrackId: String? = null
     private var handledEndedTrackId: String? = null
 
     fun scanForPcReceivers() {
-        if (isScanning) return
+        if (scanJob?.isActive == true) return
         isScanning = true
-        scope.launch {
-            val combined = withContext(Dispatchers.IO) {
-                val creedDeferred = async { discoverCreedCastReceivers() }
-                val jfDeferred = async { discoverJellyfinSessions() }
-                val dlnaDeferred = async { discoverUpnpDlnaRenderers() }
+        val known = LinkedHashMap<String, DiscoveredPcReceiver>()
+        discoveredDevices.forEach { known[it.id] = it }
+        scanJob = scope.launch {
+            try {
+                while (isActive) {
+                    val batch = withContext(Dispatchers.IO) {
+                        val creedDeferred = async { discoverCreedCastReceivers() }
+                        val jfDeferred = async { discoverJellyfinSessions() }
+                        val dlnaDeferred = async { discoverUpnpDlnaRenderers() }
 
-                val all = LinkedHashMap<String, DiscoveredPcReceiver>()
-                creedDeferred.await().forEach { all[it.id] = it }
-                jfDeferred.await().forEach { all[it.id] = it }
-                dlnaDeferred.await().forEach { all[it.id] = it }
-                all.values.toList()
+                        val round = LinkedHashMap<String, DiscoveredPcReceiver>()
+                        creedDeferred.await().forEach { round[it.id] = it }
+                        jfDeferred.await().forEach { round[it.id] = it }
+                        dlnaDeferred.await().forEach { round[it.id] = it }
+                        round
+                    }
+                    batch.forEach { (id, receiver) -> known[id] = receiver }
+                    discoveredDevices.clear()
+                    discoveredDevices.addAll(known.values)
+                    delay(1500.milliseconds)
+                }
+            } finally {
+                isScanning = false
             }
-            discoveredDevices.clear()
-            discoveredDevices.addAll(combined)
-            isScanning = false
         }
+    }
+
+    fun stopScanning() {
+        scanJob?.cancel()
+        scanJob = null
+        isScanning = false
     }
 
     fun connect(device: DiscoveredPcReceiver) {
@@ -148,6 +168,8 @@ object PcCastManager {
         val resumePos = remotePositionMs
         syncJob?.cancel()
         syncJob = null
+        dlnaLoadJob?.cancel()
+        dlnaLoadJob = null
         lastLoadedTrackId = null
 
         when (prevDevice?.protocol) {
@@ -652,7 +674,7 @@ object PcCastManager {
         val targetDeviceId = device.jellyfinDeviceId
         syncJob = scope.launch {
             while (isActive && connectedDevice?.id == device.id) {
-                delay(600.milliseconds)
+                delay(if (remoteIsPlaying) 1500.milliseconds else 3000.milliseconds)
                 val (baseUrl, token, _) = JellyfinManager.getRemoteSessionCredentials() ?: continue
 
                 val status = withContext(Dispatchers.IO) {
@@ -849,28 +871,31 @@ object PcCastManager {
 
     /* ───────────────────────────── 3. UPnP / DLNA MediaRenderer ───────────────────────────── */
 
-    private fun discoverUpnpDlnaRenderers(): List<DiscoveredPcReceiver> {
+    private suspend fun discoverUpnpDlnaRenderers(): List<DiscoveredPcReceiver> {
         val locations = LinkedHashSet<String>()
         runCatching {
             DatagramSocket().use { socket ->
                 socket.soTimeout = 450
-                val searchMsg = (
-                        "M-SEARCH * HTTP/1.1\r\n" +
-                                "HOST: $SSDP_ADDRESS:$SSDP_PORT\r\n" +
-                                "MAN: \"ssdp:discover\"\r\n" +
-                                "MX: 2\r\n" +
-                                "ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n"
-                        ).toByteArray(Charsets.UTF_8)
-
-                val packet = DatagramPacket(
-                    searchMsg,
-                    searchMsg.size,
-                    InetAddress.getByName(SSDP_ADDRESS),
-                    SSDP_PORT
+                // UDP is lossy: ask twice, for both the device and the service type
+                val targets = listOf(
+                    "urn:schemas-upnp-org:device:MediaRenderer:1",
+                    "urn:schemas-upnp-org:service:AVTransport:1"
                 )
-                socket.send(packet)
+                val group = InetAddress.getByName(SSDP_ADDRESS)
+                repeat(2) {
+                    for (target in targets) {
+                        val msg = (
+                                "M-SEARCH * HTTP/1.1\r\n" +
+                                        "HOST: $SSDP_ADDRESS:$SSDP_PORT\r\n" +
+                                        "MAN: \"ssdp:discover\"\r\n" +
+                                        "MX: 2\r\n" +
+                                        "ST: $target\r\n\r\n"
+                                ).toByteArray(Charsets.UTF_8)
+                        socket.send(DatagramPacket(msg, msg.size, group, SSDP_PORT))
+                    }
+                }
 
-                val deadline = System.currentTimeMillis() + 1600L
+                val deadline = System.currentTimeMillis() + 3500L
                 val buf = ByteArray(4096)
                 while (System.currentTimeMillis() < deadline) {
                     try {
@@ -888,11 +913,12 @@ object PcCastManager {
             }
         }
 
-        val renderers = mutableListOf<DiscoveredPcReceiver>()
-        for (locationUrl in locations) {
-            parseDlnaDeviceDescription(locationUrl)?.let { renderers.add(it) }
+        return coroutineScope {
+            locations.map { async(Dispatchers.IO) { parseDlnaDeviceDescription(it) } }
+                .awaitAll()
+                .filterNotNull()
+                .distinctBy { it.id }
         }
-        return renderers
     }
 
     private fun parseDlnaDeviceDescription(locationUrl: String): DiscoveredPcReceiver? {
@@ -906,6 +932,8 @@ object PcCastManager {
             var friendlyName = baseUri.host ?: "DLNA Speaker"
             var udn = locationUrl
             var urlBase: String? = null
+            var foundName = false
+            var foundUdn = false
             var currentServiceType = ""
             var currentControlUrl = ""
             var avTransportUrl: String? = null
@@ -919,15 +947,21 @@ object PcCastManager {
             while (event != XmlPullParser.END_DOCUMENT) {
                 if (event == XmlPullParser.START_TAG) {
                     when (parser.name.substringAfterLast(':')) {
-                        "friendlyName" -> friendlyName = parser.nextText().trim().ifBlank { friendlyName }
-                        "UDN" -> udn = parser.nextText().trim().ifBlank { udn }
+                        "friendlyName" -> if (!foundName) {
+                            friendlyName = parser.nextText().trim().ifBlank { friendlyName }
+                            foundName = true
+                        }
+                        "UDN" -> if (!foundUdn) {
+                            udn = parser.nextText().trim().ifBlank { udn }
+                            foundUdn = true
+                        }
                         "URLBase" -> urlBase = parser.nextText().trim()
                         "serviceType" -> currentServiceType = parser.nextText().trim()
                         "controlURL" -> currentControlUrl = parser.nextText().trim()
                     }
                 } else if (event == XmlPullParser.END_TAG && parser.name.substringAfterLast(':') == "service") {
                     if (currentControlUrl.isNotBlank()) {
-                        val resolved = resolveUpnpControlUrl(urlBase ?: locationUrl, currentControlUrl)
+                        val resolved = resolveUpnpControlUrl(urlBase?.takeIf { it.isNotBlank() } ?: locationUrl, currentControlUrl)
                         when {
                             currentServiceType.contains("AVTransport", ignoreCase = true) -> {
                                 avTransportUrl = resolved
@@ -976,6 +1010,23 @@ object PcCastManager {
         remoteDurationMs = PlayerManager.durationMs
         sendUpnpDlnaFullState(device, startPos, autoPlay = true)
         startUpnpDlnaStatusPolling(device)
+        readUpnpVolume(device)
+    }
+
+    private fun readUpnpVolume(device: DiscoveredPcReceiver) {
+        val rcUrl = device.renderingControlUrl ?: return
+        scope.launch {
+            val resp = withContext(Dispatchers.IO) {
+                sendSoapAction(
+                    controlUrl = rcUrl,
+                    serviceType = device.renderingControlServiceType,
+                    action = "GetVolume",
+                    innerXml = "<InstanceID>0</InstanceID><Channel>Master</Channel>"
+                )
+            } ?: return@launch
+            val vol = extractXmlTagValue(resp, "CurrentVolume")?.toIntOrNull() ?: return@launch
+            if (connectedDevice?.id == device.id) remoteVolume = (vol / 100f).coerceIn(0f, 1f)
+        }
     }
 
     private fun sendUpnpDlnaFullState(
@@ -987,8 +1038,10 @@ object PcCastManager {
         val st = device.avTransportServiceType
         val track = PlayerManager.currentTrack ?: return
         lastLoadedTrackId = track.id.toString()
+        dlnaLoadGeneration++
+        dlnaLoadJob?.cancel()
 
-        scope.launch(Dispatchers.IO) {
+        dlnaLoadJob = scope.launch(Dispatchers.IO) {
             val streamUrl = if (track.isVideo) {
                 JellyfinManager.getMusicVideoStreamUrl(track.id)
             } else {
@@ -1025,7 +1078,7 @@ object PcCastManager {
                 innerXml = "<InstanceID>0</InstanceID><CurrentURI>$escapedUri</CurrentURI><CurrentURIMetaData>$didl</CurrentURIMetaData>"
             )
             // Fallback if renderer rejects DIDL-Lite metadata: retry SetAVTransportURI with empty metadata
-            if (setUriResp == null || setUriResp.contains("Fault", ignoreCase = true) || setUriResp.contains("Error", ignoreCase = true)) {
+            if (setUriResp == null) {
                 android.util.Log.w("PcCastManager", "SetAVTransportURI with DIDL metadata failed for $avUrl, retrying with empty metadata")
                 setUriResp = sendSoapAction(
                     controlUrl = avUrl,
@@ -1036,7 +1089,7 @@ object PcCastManager {
             }
 
             // Abort Play/Seek if SetAVTransportURI completely failed to prevent UPnP Error 701 (Transition not available)
-            if (setUriResp == null || setUriResp.contains("Fault", ignoreCase = true) || setUriResp.contains("Error", ignoreCase = true)) {
+            if (setUriResp == null) {
                 android.util.Log.e("PcCastManager", "SetAVTransportURI failed completely for $avUrl")
                 return@launch
             }
@@ -1057,7 +1110,12 @@ object PcCastManager {
             }
 
             if (startPositionMs > 1000L) {
-                delay(350.milliseconds)
+                for (attempt in 1..20) {
+                    delay(250.milliseconds)
+                    val info = sendSoapAction(avUrl, st, "GetTransportInfo", "<InstanceID>0</InstanceID>")
+                    val state = info?.let { extractXmlTagValue(it, "CurrentTransportState") }
+                    if (state == "PLAYING" || (!autoPlay && state == "STOPPED")) break
+                }
                 sendSoapAction(
                     controlUrl = avUrl,
                     serviceType = st,
@@ -1076,6 +1134,7 @@ object PcCastManager {
             var sawPlaying = false
             var prevPolledPosMs = 0L
             var prevPolledDurMs = 0L
+            var seenGeneration = dlnaLoadGeneration
 
             while (isActive && connectedDevice?.id == device.id) {
                 delay(1000.milliseconds)
@@ -1096,6 +1155,15 @@ object PcCastManager {
                     )
                 }
 
+                // Ignore anything polled while a new track is loading
+                if (dlnaLoadJob?.isActive == true || seenGeneration != dlnaLoadGeneration) {
+                    seenGeneration = dlnaLoadGeneration
+                    sawPlaying = false
+                    prevPolledPosMs = 0L
+                    prevPolledDurMs = 0L
+                    continue
+                }
+
                 var newPosMs: Long? = null
                 var newDurMs: Long? = null
                 if (posResp != null) {
@@ -1107,7 +1175,10 @@ object PcCastManager {
 
                 val state = transportResp?.let { extractXmlTagValue(it, "CurrentTransportState") } ?: ""
 
-                val endedByState = sawPlaying &&
+                // A stop from the TV remote mid-track must not skip to the next song
+                val knownDurMs = if (prevPolledDurMs > 0L) prevPolledDurMs else remoteDurationMs
+                val nearEnd = knownDurMs <= 0L || prevPolledPosMs >= knownDurMs - 5000L
+                val endedByState = sawPlaying && nearEnd &&
                         (state.equals("STOPPED", ignoreCase = true) || state.equals("NO_MEDIA_PRESENT", ignoreCase = true))
                 val endedByRollover = sawPlaying &&
                         newPosMs != null &&
@@ -1139,7 +1210,9 @@ object PcCastManager {
                 if (state.equals("PLAYING", ignoreCase = true)) {
                     remoteIsPlaying = true
                     sawPlaying = true
-                } else if (state.equals("PAUSED_PLAYBACK", ignoreCase = true)) {
+                } else if (state.equals("PAUSED_PLAYBACK", ignoreCase = true) ||
+                    state.equals("STOPPED", ignoreCase = true)
+                ) {
                     remoteIsPlaying = false
                 }
                 PlayerManager.syncProgress()
@@ -1153,14 +1226,12 @@ object PcCastManager {
         action: String,
         innerXml: String
     ): String? {
-        val envelope = """
-            <?xml version="1.0" encoding="utf-8"?>
-            <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">
-              <s:Body>
-                <u:$action xmlns:u="$serviceType">$innerXml</u:$action>
-              </s:Body>
-            </s:Envelope>
-        """.trimIndent()
+        // Built by concatenation: <?xml must be the very first characters
+        val envelope = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+                "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
+                "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
+                "<s:Body><u:$action xmlns:u=\"$serviceType\">$innerXml</u:$action></s:Body>" +
+                "</s:Envelope>"
 
         return runCatching {
             val req = Request.Builder()
