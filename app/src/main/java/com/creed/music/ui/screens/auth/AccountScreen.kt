@@ -133,10 +133,11 @@ fun AccountScreen(
                     .clip(CircleShape)
                     .background(colors.surfaceCard)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                com.creed.music.PackableIcon(
+                    iconKey = "nav_back",
                     contentDescription = "Back",
                     tint = colors.ink,
+                    fallbackVector = Icons.AutoMirrored.Filled.ArrowBack,
                     modifier = Modifier.size(20.dp)
                 )
             }

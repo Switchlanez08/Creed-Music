@@ -301,10 +301,11 @@ fun LoginScreen(
                                 modifier = Modifier.size(13.dp)
                             )
                         } else {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
+                            com.creed.music.PackableIcon(
+                                iconKey = "action_refresh",
                                 contentDescription = "Scan for servers",
                                 tint = colors.ink,
+                                fallbackVector = Icons.Filled.Refresh,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -369,7 +370,7 @@ fun LoginScreen(
                     label = { Text("Server Address") },
                     placeholder = { Text("http://192.168.1.100:8096", color = colors.softInk) },
                     leadingIcon = {
-                        Icon(Icons.Filled.Dns, contentDescription = "Server", tint = colors.softInk)
+                        com.creed.music.PackableIcon(iconKey = "auth_server", contentDescription = "Server", tint = colors.softInk, fallbackVector = Icons.Filled.Dns)
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
@@ -402,7 +403,7 @@ fun LoginScreen(
                     label = { Text("Remote Access URL (Optional)") },
                     placeholder = { Text("https://example.com", color = colors.softInk) },
                     leadingIcon = {
-                        Icon(Icons.Filled.Dns, contentDescription = "Remote Server", tint = colors.softInk)
+                        com.creed.music.PackableIcon(iconKey = "auth_server", contentDescription = "Remote Server", tint = colors.softInk, fallbackVector = Icons.Filled.Dns)
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
@@ -540,7 +541,7 @@ fun LoginScreen(
                     },
                     label = { Text("Username") },
                     leadingIcon = {
-                        Icon(Icons.Filled.Person, contentDescription = "Username", tint = colors.softInk)
+                        com.creed.music.PackableIcon(iconKey = "nav_account", contentDescription = "Username", tint = colors.softInk, fallbackVector = Icons.Filled.Person)
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
@@ -572,14 +573,15 @@ fun LoginScreen(
                     state = passwordState,
                     label = { Text("Password") },
                     leadingIcon = {
-                        Icon(Icons.Filled.Lock, contentDescription = "Password", tint = colors.softInk)
+                        com.creed.music.PackableIcon(iconKey = "auth_lock", contentDescription = "Password", tint = colors.softInk, fallbackVector = Icons.Filled.Lock)
                     },
                     trailingIcon = {
                         IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                            Icon(
-                                imageVector = if (passwordVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                            com.creed.music.PackableIcon(
+                                iconKey = if (passwordVisible) "auth_visibility" else "auth_visibility_off",
                                 contentDescription = "Toggle password visibility",
-                                tint = colors.softInk
+                                tint = colors.softInk,
+                                fallbackVector = if (passwordVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff
                             )
                         }
                     },
