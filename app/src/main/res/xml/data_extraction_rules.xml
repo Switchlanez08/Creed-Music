@@ -5,15 +5,19 @@
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="file" path="jellyfin_image_cache" />
+        <exclude domain="file" path="offline_audio" />
+        <exclude domain="file" path="offline_lyrics" />
+        <exclude domain="file" path="offline_motion_covers" />
+        <exclude domain="file" path="offline_artwork" />
+        <exclude domain="file" path="offline_albums" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="file" path="jellyfin_image_cache" />
+        <exclude domain="file" path="offline_audio" />
+        <exclude domain="file" path="offline_lyrics" />
+        <exclude domain="file" path="offline_motion_covers" />
+        <exclude domain="file" path="offline_artwork" />
+        <exclude domain="file" path="offline_albums" />
     </device-transfer>
-    -->
 </data-extraction-rules>
