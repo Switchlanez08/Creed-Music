@@ -398,22 +398,13 @@ fun ModeButton(
             .clickable(onClick = onClick)
             .padding(vertical = 2.dp)
     ) {
-        if (iconKey != null) {
-            PackableIcon(
-                iconKey = iconKey,
-                contentDescription = label,
-                tint = Ink.copy(alpha = color),
-                fallbackVector = icon,
-                modifier = Modifier.size(19.dp)
-            )
-        } else {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = Ink.copy(alpha = color),
-                modifier = Modifier.size(19.dp)
-            )
-        }
+        PackableIcon(
+            iconKey = iconKey ?: "action_info",
+            contentDescription = label,
+            tint = Ink.copy(alpha = color),
+            fallbackVector = icon,
+            modifier = Modifier.size(19.dp)
+        )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,

@@ -321,10 +321,11 @@ fun VideoFullscreen(
                             .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
                         VideoRoundButton(size = 40.dp, onClick = onClose) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
+                            PackableIcon(
+                                iconKey = "nav_close",
                                 contentDescription = "Close",
                                 tint = Color.White,
+                                fallbackVector = Icons.Filled.Close,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -340,22 +341,24 @@ fun VideoFullscreen(
                                     interaction++
                                 }
                             ) {
-                                Icon(
-                                    imageVector = if (isLandscape) {
+                                PackableIcon(
+                                    iconKey = "interface_overscan",
+                                    contentDescription = if (isLandscape) "Switch to portrait" else "Switch to landscape",
+                                    tint = Color.White,
+                                    fallbackVector = if (isLandscape) {
                                         Icons.Filled.StayCurrentPortrait
                                     } else {
                                         Icons.Filled.StayCurrentLandscape
                                     },
-                                    contentDescription = if (isLandscape) "Switch to portrait" else "Switch to landscape",
-                                    tint = Color.White,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
                             VideoRoundButton(size = 40.dp, onClick = { muted = !muted; interaction++ }) {
-                                Icon(
-                                    imageVector = if (muted) Icons.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                PackableIcon(
+                                    iconKey = "playback_volume",
                                     contentDescription = if (muted) "Unmute" else "Mute",
                                     tint = Color.White,
+                                    fallbackVector = if (muted) Icons.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -369,10 +372,11 @@ fun VideoFullscreen(
                         modifier = Modifier.align(Alignment.Center)
                     ) {
                         VideoRoundButton(size = if (isLandscape) 56.dp else 64.dp, onClick = { seekBy(-10_000L) }) {
-                            Icon(
-                                imageVector = Icons.Filled.Replay10,
+                            PackableIcon(
+                                iconKey = "playback_replay10",
                                 contentDescription = "Back 10 seconds",
                                 tint = Color.White,
+                                fallbackVector = Icons.Filled.Replay10,
                                 modifier = Modifier.size(38.dp)
                             )
                         }
@@ -392,10 +396,11 @@ fun VideoFullscreen(
                             )
                         }
                         VideoRoundButton(size = if (isLandscape) 56.dp else 64.dp, onClick = { seekBy(10_000L) }) {
-                            Icon(
-                                imageVector = Icons.Filled.Forward10,
+                            PackableIcon(
+                                iconKey = "playback_forward10",
                                 contentDescription = "Forward 10 seconds",
                                 tint = Color.White,
+                                fallbackVector = Icons.Filled.Forward10,
                                 modifier = Modifier.size(38.dp)
                             )
                         }

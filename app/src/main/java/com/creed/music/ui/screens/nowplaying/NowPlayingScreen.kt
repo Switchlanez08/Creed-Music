@@ -2207,10 +2207,11 @@ private fun SectionHeader(
                 .padding(start = HPad, end = HPad, top = 3.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Filled.AllInclusive,
+                PackableIcon(
+                    iconKey = "playback_autoplay",
                     contentDescription = null,
                     tint = Ink,
+                    fallbackVector = Icons.Filled.AllInclusive,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
@@ -2267,6 +2268,7 @@ private fun TogglePill(
     active: Boolean,
     onClick: () -> Unit,
     icon: ImageVector,
+    iconKey: String = "action_more",
     description: String,
     modifier: Modifier = Modifier
 ) {
@@ -2286,10 +2288,11 @@ private fun TogglePill(
             .clip(CircleShape)
             .background(bg)
     ) {
-        Icon(
-            imageVector = icon,
+        PackableIcon(
+            iconKey = iconKey,
             contentDescription = description,
             tint = tint,
+            fallbackVector = icon,
             modifier = Modifier.size(22.dp)
         )
     }
@@ -2721,10 +2724,11 @@ fun QueueSongRow(
                         .clip(CircleShape)
                         .background(Color(0xFFE53935).copy(alpha = 0.18f + 0.72f * revealAlpha))
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.DeleteOutline,
+                    PackableIcon(
+                        iconKey = "action_delete",
                         contentDescription = "Remove from queue",
                         tint = Color.White.copy(alpha = revealAlpha),
+                        fallbackVector = Icons.Filled.DeleteOutline,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -2899,10 +2903,11 @@ internal fun ExplicitBadge(modifier: Modifier = Modifier, size: Dp = 12.dp) {
 
 @Composable
 private fun ReorderHandle() {
-    Icon(
-        imageVector = Icons.Filled.DragHandle,
+    PackableIcon(
+        iconKey = "action_drag",
         contentDescription = "Reorder",
         tint = FaintInk,
+        fallbackVector = Icons.Filled.DragHandle,
         modifier = Modifier.size(20.dp)
     )
 }
@@ -3054,8 +3059,11 @@ private fun CastChooserDialog(onDismiss: () -> Unit) {
     val devices = PcCastManager.discoveredDevices
     val scanning = PcCastManager.isScanning
 
-    LaunchedEffect(Unit) {
+    DisposableEffect(Unit) {
         PcCastManager.scanForPcReceivers()
+        onDispose {
+            PcCastManager.stopScanning()
+        }
     }
 
     Dialog(

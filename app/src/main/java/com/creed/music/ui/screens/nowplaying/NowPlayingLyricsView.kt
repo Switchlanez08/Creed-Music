@@ -1,5 +1,22 @@
 package com.creed.music.ui.screens.nowplaying
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -8,6 +25,7 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,8 +33,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -52,6 +76,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.luminance
@@ -74,6 +99,13 @@ import kotlin.math.abs
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.sin
+
+/** Kept outside the composable so the choice carries across songs and screen changes (until the app process ends). */
+private object LyricsLanguagePrefs {
+    var showPronunciation by mutableStateOf(false)
+    var showTranslation by mutableStateOf(false)
+    var hideOriginal by mutableStateOf(false)
+}
 
 @Composable
 fun LyricsContent(
@@ -103,14 +135,30 @@ fun LyricsContent(
     val isCasting = com.creed.music.PcCastManager.isConnected
     var livePosMs by remember { mutableLongStateOf(PlayerManager.currentPositionMs) }
 
-    LaunchedEffect(isPlaying, isCasting) {
-        if (!isPlaying) {
-            livePosMs = if (isCasting) {
-                com.creed.music.PcCastManager.remotePositionMs
-            } else {
-                PlayerManager.exoPlayer?.currentPosition ?: PlayerManager.currentPositionMs
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var isLifecycleStarted by remember { mutableStateOf(true) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            isLifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(isPlaying, isCasting, isLifecycleStarted) {
+        if (!isPlaying || !isLifecycleStarted) {
+            // Keep polling while paused so seeks from anywhere move the highlight
+            while (true) {
+                livePosMs = if (com.creed.music.PcCastManager.isConnected) {
+                    com.creed.music.PcCastManager.remotePositionMs
+                } else {
+                    PlayerManager.exoPlayer?.currentPosition ?: PlayerManager.currentPositionMs
+                }
+                if (!isLifecycleStarted) return@LaunchedEffect
+                delay(200L)
             }
-            return@LaunchedEffect
         }
         while (true) {
             withFrameNanos {
@@ -119,8 +167,9 @@ fun LyricsContent(
                 } else {
                     PlayerManager.exoPlayer?.currentPosition ?: PlayerManager.currentPositionMs
                 }
-                // Ignore tiny 1-2ms clock jitter; apply real playback & seeks immediately
-                if (rawPos >= livePosMs || livePosMs - rawPos > 120L) livePosMs = rawPos
+                if (kotlin.math.abs(rawPos - livePosMs) >= 25L || livePosMs - rawPos > 100L) {
+                    livePosMs = rawPos
+                }
             }
         }
     }
@@ -137,24 +186,54 @@ fun LyricsContent(
         }
     }
 
-    // 220ms pre-roll so the scroll glides smoothly into place right as the vocal begins
-    val focusIdx by remember(lyrics) {
-        derivedStateOf {
-            lyrics.indexOfLast { !it.isBackground && it.startMs <= (livePosMs + 220L) }
+    // For each line: when the instrumental break before it began, or -1 if there is none
+    val gapStarts = remember(lyrics, ends) {
+        var sungUntil = 0L
+        LongArray(lyrics.size) { i ->
+            val gap = if (lyrics[i].startMs - sungUntil >= MinBreakMs) sungUntil else -1L
+            if (ends[i] != Long.MAX_VALUE) sungUntil = maxOf(sungUntil, ends[i])
+            gap
         }
     }
 
-    LaunchedEffect(focusIdx) {
-        if (focusIdx >= 0 && !listState.isScrollInProgress) {
-            val target = if (focusIdx > 0 && lyrics[focusIdx - 1].isBackground) focusIdx - 1 else focusIdx
+    // 220ms pre-roll so the scroll glides smoothly into place right as the vocal begins.
+    // During a break, focus moves to the upcoming line, which is where the dots are.
+    val focusIdx by remember(lyrics) {
+        derivedStateOf {
+            val breakIdx = lyrics.indices.firstOrNull {
+                gapStarts[it] >= 0L && livePosMs >= gapStarts[it] && livePosMs < lyrics[it].startMs
+            }
+            breakIdx ?: lyrics.indexOfLast { !it.isBackground && it.startMs <= (livePosMs + 220L) }
+        }
+    }
+
+    var languageMenuExpanded by remember { mutableStateOf(false) }
+
+    // True from the moment the user drags until 3s after the list comes to rest
+    val isDragged by listState.interactionSource.collectIsDraggedAsState()
+    var userBrowsing by remember(lyrics) { mutableStateOf(false) }
+    LaunchedEffect(isDragged) {
+        if (isDragged) {
+            languageMenuExpanded = false
+            userBrowsing = true
+        } else if (userBrowsing) {
+            snapshotFlow { listState.isScrollInProgress }.first { !it }
+            delay(ResumeScrollDelayMs)
+            userBrowsing = false
+        }
+    }
+
+    LaunchedEffect(focusIdx, userBrowsing) {
+        if (focusIdx >= 0 && !userBrowsing) {
+            val previous = lyrics.getOrNull(focusIdx - 1)
+            val previousShowing = previous != null && previous.isBackground &&
+                    livePosMs + 220L >= previous.startMs && livePosMs < ends[focusIdx - 1]
+            val target = if (previousShowing) focusIdx - 1 else focusIdx
             val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
             if (visibleItem != null) {
                 listState.animateScrollBy(
                     value = visibleItem.offset.toFloat(),
-                    animationSpec = spring(
-                        dampingRatio = 0.92f,
-                        stiffness = 115f
-                    )
+                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 115f)
                 )
             } else {
                 listState.animateScrollToItem(index = target, scrollOffset = 0)
@@ -166,6 +245,19 @@ fun LyricsContent(
         derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
     }
     LaunchedEffect(atTop) { if (atTop) onAtTop() }
+
+    val hasPronunciation = remember(lyrics) { lyrics.any { !it.pronunciationText.isNullOrBlank() } }
+    val hasTranslation = remember(lyrics) { lyrics.any { !it.translation.isNullOrBlank() } }
+    val showLanguageMenuButton = hasPronunciation || hasTranslation
+
+    val prefs = LyricsLanguagePrefs
+    val showPronunciation = prefs.showPronunciation
+    val showTranslation = prefs.showTranslation
+    val hideOriginal = prefs.hideOriginal
+
+    val effectiveShowPronunciation = showPronunciation && hasPronunciation
+    val effectiveShowTranslation = showTranslation && hasTranslation
+    val effectiveHideOriginal = hideOriginal && (effectiveShowPronunciation || effectiveShowTranslation)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val topPad = maxHeight * 0.28f
@@ -179,19 +271,155 @@ fun LyricsContent(
         ) {
             itemsIndexed(lyrics, key = { index, line -> "${line.startMs}_$index" }) { index, line ->
                 val focus = focusIdx
-                LyricLineItem(
-                    line = line,
-                    endMs = ends[index],
-                    currentPosProvider = { livePosMs },
-                    signedOffset = if (focus < 0) index + 1 else index - focus,
-                    tightTop = index > 0 && lyrics[index - 1].isBackground && !line.isBackground,
-                    onClick = {
-                        if (durationMs > 0L) {
-                            PlayerManager.seekToFraction((line.startMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f))
+                val inBreak by remember(line) {
+                    derivedStateOf {
+                        gapStarts[index] >= 0L && livePosMs >= gapStarts[index] && livePosMs < line.startMs
+                    }
+                }
+                val showLine by remember(line) {
+                    derivedStateOf {
+                        !line.isBackground || (livePosMs + 220L >= line.startMs && livePosMs < ends[index])
+                    }
+                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    AnimatedVisibility(
+                        visible = inBreak,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        BreakDots(
+                            startMs = gapStarts[index],
+                            endMs = line.startMs,
+                            currentPosProvider = { livePosMs }
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = showLine,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        LyricLineItem(
+                            line = line,
+                            endMs = ends[index],
+                            currentPosProvider = { livePosMs },
+                            signedOffset = if (focus < 0) index + 1 else index - focus,
+                            blurEnabled = !userBrowsing,
+                            showPronunciation = effectiveShowPronunciation,
+                            showTranslation = effectiveShowTranslation,
+                            hideOriginal = effectiveHideOriginal,
+                            onClick = {
+                                if (durationMs > 0L) {
+                                    // +2ms so float rounding can't land just before the line
+                                    PlayerManager.seekToFraction(((line.startMs + 2L).toFloat() / durationMs.toFloat()).coerceIn(0f, 1f))
+                                    livePosMs = line.startMs
+                                    userBrowsing = false
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showLanguageMenuButton) {
+            val iconInk = if (AppTheme.colors.isOledDark) Color.White else Color.Black
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = HPad, bottom = 20.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AnimatedVisibility(
+                        visible = languageMenuExpanded,
+                        enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+                        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (hasTranslation) {
+                                LanguagePill("Translation", showTranslation, iconInk) {
+                                    val next = !showTranslation
+                                    prefs.showTranslation = next
+                                    if (!next && !showPronunciation) prefs.hideOriginal = false
+                                }
+                            }
+                            if (hasPronunciation) {
+                                LanguagePill("Pronunciation", showPronunciation, iconInk) {
+                                    val next = !showPronunciation
+                                    prefs.showPronunciation = next
+                                    if (!next && !showTranslation) prefs.hideOriginal = false
+                                }
+                            }
+                            LanguagePill("Hide original", effectiveHideOriginal, iconInk) {
+                                val nextHide = !effectiveHideOriginal
+                                prefs.hideOriginal = nextHide
+                                if (nextHide && !effectiveShowPronunciation && !effectiveShowTranslation) {
+                                    if (hasPronunciation) prefs.showPronunciation = true
+                                    else if (hasTranslation) prefs.showTranslation = true
+                                }
+                            }
                         }
                     }
-                )
+                    IconButton(
+                        onClick = { languageMenuExpanded = !languageMenuExpanded },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(ScreenBackground, CircleShape)
+                            .border(1.dp, iconInk.copy(alpha = 0.16f), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Translate,
+                            contentDescription = "Pronunciation and Translation",
+                            tint = if (effectiveShowPronunciation || effectiveShowTranslation) {
+                                iconInk
+                            } else {
+                                iconInk.copy(alpha = 0.55f)
+                            }
+                        )
+                    }
+                }
             }
+        }
+    }
+}
+
+/** A floating toggle in the Now Playing background colour: outlined when off, solid ink when on. */
+@Composable
+private fun LanguagePill(label: String, checked: Boolean, ink: Color, onClick: () -> Unit) {
+    val background = ScreenBackground
+    Text(
+        text = label,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = if (checked) background else ink,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (checked) ink else background)
+            .border(1.dp, ink.copy(alpha = 0.16f), CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 11.dp)
+    )
+}
+
+/** Silences at least this long get the dots. */
+private const val MinBreakMs = 5000L
+private const val ResumeScrollDelayMs = 3000L
+
+/** Three dots that fill in turn over an instrumental break and breathe while it lasts. */
+@Composable
+private fun BreakDots(startMs: Long, endMs: Long, currentPosProvider: () -> Long) {
+    val ink = if (AppTheme.colors.isOledDark) Color.White else Color.Black
+    Canvas(modifier = Modifier.fillMaxWidth().height(52.dp)) {
+        val pos = currentPosProvider()
+        val progress = ((pos - startMs).toFloat() / (endMs - startMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
+        val breath = 1f + 0.12f * sin((pos - startMs) / 2400f * 2f * PI.toFloat())
+        val radius = 6.dp.toPx()
+        for (i in 0 until 3) {
+            val fill = (progress * 3f - i).coerceIn(0f, 1f)
+            drawCircle(
+                color = ink.copy(alpha = 0.25f + 0.75f * fill),
+                radius = radius * breath,
+                center = Offset(radius * 1.5f + i * radius * 3.4f, size.height / 2f)
+            )
         }
     }
 }
@@ -199,7 +427,7 @@ fun LyricsContent(
 /** Every lyric line rests at this ink level; the lit sweep is painted on top while the line is sung. */
 private const val LyricDimAlpha = 0.5f
 
-/** Reference look: no blur on inactive lines. Set true to bring back the soft depth blur. */
+/** Soft depth blur on inactive lines (Android 12+). Off: re-blurring many moving lines is expensive. */
 private const val InactiveLineBlurEnabled = false
 /** Blur syllables that haven't started yet on the active line (needs Compose UI 1.7+, Android 12+). */
 private const val UnsungBlurEnabled = false
@@ -213,7 +441,10 @@ private fun LyricLineItem(
     endMs: Long,
     currentPosProvider: () -> Long,
     signedOffset: Int,
-    tightTop: Boolean,
+    blurEnabled: Boolean,
+    showPronunciation: Boolean,
+    showTranslation: Boolean,
+    hideOriginal: Boolean,
     onClick: () -> Unit
 ) {
     val isActive by remember(line, endMs) {
@@ -237,7 +468,7 @@ private fun LyricLineItem(
         label = "lyric_alpha"
     )
     val scale by animateFloatAsState(
-        targetValue = if (isActive) 1.0f else 0.84f,
+        targetValue = if (isActive) 1.0f else 0.92f,
         animationSpec = lineSpring,
         label = "lyric_scale"
     )
@@ -258,48 +489,40 @@ private fun LyricLineItem(
     )
 
     val staticBlur by animateDpAsState(
-        targetValue = if (isActive || !InactiveLineBlurEnabled) 0.dp else (near * 0.65f).dp,
+        targetValue = if (isActive || !blurEnabled || !InactiveLineBlurEnabled) 0.dp else (near * 1.1f).dp,
         animationSpec = tween(durationMillis = 380),
         label = "lyric_blur"
     )
     val haptic = LocalHapticFeedback.current
-    val textMeasurer = rememberTextMeasurer()
-    val blurLayer = rememberGraphicsLayer()
     val fontSize = if (line.isBackground) 20.sp else 32.sp
     val lineHeight = if (line.isBackground) 32.sp else 42.sp
 
-    var textLayout by remember(line.text) { mutableStateOf<TextLayoutResult?>(null) }
-    // Where every word really sits on screen. Rebuilt only when the text is (re)laid out.
-    val geo = remember(line, endMs, textLayout) { textLayout?.let { buildKaraokeGeo(line, endMs, it, textMeasurer) } }
+    val promotePronunciation = hideOriginal && showPronunciation && !line.pronunciationText.isNullOrBlank()
+    val primaryLine = remember(line, promotePronunciation) {
+        if (promotePronunciation) {
+            line.copy(
+                text = line.pronunciationText!!,
+                words = line.pronunciationWords
+            )
+        } else {
+            line
+        }
+    }
 
     val originX = when (line.align) {
         LyricAlign.Start -> 0f
         LyricAlign.Center -> 0.5f
         LyricAlign.End -> 1f
     }
+    val textAlign = when (line.align) {
+        LyricAlign.Start -> TextAlign.Start
+        LyricAlign.Center -> TextAlign.Center
+        LyricAlign.End -> TextAlign.End
+    }
 
     val lyricInk = if (AppTheme.colors.isOledDark) Color.White else Color.Black
 
-    Text(
-        text = line.text,
-        color = lyricInk.copy(alpha = LyricDimAlpha),
-        fontSize = fontSize,
-        lineHeight = lineHeight,
-        style = TextStyle(
-            // Keep the full line box (no trimming) so glyph tails/parentheses never overflow the text bounds
-            lineHeightStyle = LineHeightStyle(
-                alignment = LineHeightStyle.Alignment.Center,
-                trim = LineHeightStyle.Trim.None
-            )
-        ),
-        fontWeight = FontWeight(900),
-        letterSpacing = (-0.5).sp,
-        onTextLayout = { textLayout = it },
-        textAlign = when (line.align) {
-            LyricAlign.Start -> TextAlign.Start
-            LyricAlign.Center -> TextAlign.Center
-            LyricAlign.End -> TextAlign.End
-        },
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (staticBlur > 0.dp) Modifier.blur(staticBlur, BlurredEdgeTreatment.Unbounded) else Modifier)
@@ -316,28 +539,128 @@ private fun LyricLineItem(
             }
             // Padding sits INSIDE the blur/graphics layer so blurred glyph descenders aren't clipped
             .padding(
-                top = if (tightTop) 4.dp else 12.dp,
+                top = 12.dp,
                 bottom = if (line.isBackground) 6.dp else 16.dp
             )
-            // Innermost on purpose: the sweep is painted in the DRAW phase, so the playback position
-            // never triggers a recomposition or a text re-layout (that was the old per-frame cost).
-            .drawWithContent {
-                val layout = textLayout
-                if (layout == null || !(isActive || litAlpha > 0.001f)) {
-                    drawContent()
-                    return@drawWithContent
-                }
-                val fontPx = fontSize.toPx()
-                drawKaraoke(
-                    layout = layout,
-                    geo = geo,
-                    pos = currentPosProvider(),
-                    lit = lyricInk.copy(alpha = litAlpha),
-                    fontPx = fontPx,
-                    blurLayer = blurLayer,
-                    drawBase = { this@drawWithContent.drawContent() }
-                )
+    ) {
+        if (!hideOriginal || promotePronunciation) {
+            KaraokeText(
+                line = primaryLine,
+                endMs = endMs,
+                currentPosProvider = currentPosProvider,
+                isActive = isActive,
+                litAlpha = { litAlpha },
+                ink = lyricInk,
+                fontSize = fontSize,
+                lineHeight = lineHeight,
+                fontWeight = FontWeight(900),
+                letterSpacing = (-0.5).sp,
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        if (showPronunciation && !promotePronunciation && !line.pronunciationText.isNullOrBlank()) {
+            val pronunciationLine = remember(line) {
+                line.copy(text = line.pronunciationText!!, words = line.pronunciationWords)
             }
+            KaraokeText(
+                line = pronunciationLine,
+                endMs = endMs,
+                currentPosProvider = currentPosProvider,
+                isActive = isActive,
+                litAlpha = { litAlpha },
+                ink = lyricInk,
+                fontSize = if (line.isBackground) 14.sp else 18.sp,
+                lineHeight = if (line.isBackground) 20.sp else 25.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.sp,
+                glow = false,
+                textAlign = textAlign,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp)
+            )
+        }
+
+        if (showTranslation && !line.translation.isNullOrBlank()) {
+            val translationOnly = hideOriginal && !promotePronunciation
+            Text(
+                text = line.translation,
+                // Lights up as a whole line: translated words do not map onto the sung syllables
+                color = lyricInk.copy(alpha = LyricDimAlpha + 0.35f * litAlpha),
+                fontSize = if (translationOnly) 24.sp else 17.sp,
+                lineHeight = if (translationOnly) 32.sp else 23.sp,
+                fontWeight = if (translationOnly) FontWeight.Bold else FontWeight.SemiBold,
+                textAlign = textAlign,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (translationOnly) 0.dp else 4.dp)
+            )
+        }
+    }
+}
+
+/** Dim text with the word-timed sweep painted over it. Used for both the lyric and its pronunciation. */
+@Composable
+private fun KaraokeText(
+    line: LyricLine,
+    endMs: Long,
+    currentPosProvider: () -> Long,
+    isActive: Boolean,
+    litAlpha: () -> Float,
+    ink: Color,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+    fontWeight: FontWeight,
+    letterSpacing: TextUnit,
+    textAlign: TextAlign,
+    modifier: Modifier = Modifier,
+    glow: Boolean = true
+) {
+    val textMeasurer = rememberTextMeasurer()
+    val blurLayer = rememberGraphicsLayer()
+    var textLayout by remember(line.text) { mutableStateOf<TextLayoutResult?>(null) }
+    // Where every word really sits on screen. Rebuilt only when the text is (re)laid out.
+    val geo = remember(line, endMs, textLayout) {
+        textLayout?.let { buildKaraokeGeo(line, endMs, it, textMeasurer) }
+    }
+
+    Text(
+        text = line.text,
+        color = ink.copy(alpha = LyricDimAlpha),
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        // Keep the full line box so glyph tails never overflow the text bounds
+        style = TextStyle(
+            lineHeightStyle = LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.None
+            )
+        ),
+        fontWeight = fontWeight,
+        letterSpacing = letterSpacing,
+        onTextLayout = { textLayout = it },
+        textAlign = textAlign,
+        // The sweep is painted in the DRAW phase, so playback position never triggers recomposition
+        modifier = modifier.drawWithContent {
+            val layout = textLayout
+            val lit = litAlpha()
+            if (layout == null || !(isActive || lit > 0.001f)) {
+                drawContent()
+                return@drawWithContent
+            }
+            drawKaraoke(
+                layout = layout,
+                geo = geo,
+                pos = currentPosProvider(),
+                lit = ink.copy(alpha = lit),
+                fontPx = fontSize.toPx(),
+                blurLayer = blurLayer,
+                glow = glow,
+                drawBase = { this@drawWithContent.drawContent() }
+            )
+        }
     )
 }
 
@@ -367,7 +690,12 @@ private class UnitGeo(
 /** The area of the line "owned" by one syllable piece: spans to the midpoint of the gaps around it. */
 private class Slot(val unit: UnitGeo, val rect: Rect)
 
-private class KaraokeGeo(val units: List<UnitGeo>, val slots: List<Slot>)
+private class KaraokeGeo(val units: List<UnitGeo>, val slots: List<Slot>) {
+    /** Right edge of the last word on each visual row, computed once instead of every frame. */
+    val rowRight: Map<Int, Float> = units.flatMap { it.segs }
+        .groupBy { it.row }
+        .mapValues { (_, segs) -> segs.maxOf { it.right } }
+}
 
 /** Measures where each timed span sits in the laid-out text. Returns null for lines without word timing. */
 private fun buildKaraokeGeo(
@@ -466,17 +794,19 @@ private fun unitProgress(u: UnitGeo, pos: Long): Float =
  */
 private fun DrawScope.drawSweep(
     layout: TextLayoutResult,
-    units: List<UnitGeo>,
+    geo: KaraokeGeo,
     pos: Long,
     lit: Color,
-    fontPx: Float
+    fontPx: Float,
+    glow: Boolean
 ) {
+    val units = geo.units
     val litClear = lit.copy(alpha = 0f)
     val feather = (fontPx * 0.35f).coerceAtLeast(8f)
     // Soft halo around every sung letter. The shadow follows the glyph alpha, so it also
     // fades in along the sweep edge and out with the line. Light ink (light theme) gets none.
     val glowRadius = fontPx * SungGlowRadius
-    val glowShadow = if (lit.luminance() >= 0.5f) {
+    val glowShadow = if (glow && lit.luminance() >= 0.5f) {
         Shadow(color = lit.copy(alpha = lit.alpha * SungGlowAlpha), offset = Offset.Zero, blurRadius = glowRadius)
     } else null
 
@@ -507,10 +837,7 @@ private fun DrawScope.drawSweep(
 
         if (!anyStarted) continue
 
-        val lastWordRight = units
-            .flatMap { it.segs }
-            .filter { it.row == r }
-            .maxOfOrNull { it.right } ?: rowRight
+        val lastWordRight = geo.rowRight[r] ?: rowRight
 
         val topPadPx = if (r == 0) maxOf(6.dp.toPx(), glowRadius * 1.5f) else 0f
         val bottomPadPx = if (r == layout.lineCount - 1) maxOf(8.dp.toPx(), glowRadius * 1.5f) else 0f
@@ -545,6 +872,7 @@ private fun DrawScope.drawKaraoke(
     lit: Color,
     fontPx: Float,
     blurLayer: GraphicsLayer,
+    glow: Boolean,
     drawBase: () -> Unit
 ) {
     if (geo == null) {
@@ -552,8 +880,8 @@ private fun DrawScope.drawKaraoke(
         drawText(textLayoutResult = layout, color = lit)
     } else {
         if (UnsungBlurEnabled) drawBaseWithUnsungBlur(layout, geo, pos, fontPx, blurLayer, drawBase) else drawBase()
-        drawSweep(layout, geo.units, pos, lit, fontPx)
-        drawLongSyllableGlow(layout, geo.units, pos, lit, fontPx)
+        drawSweep(layout, geo, pos, lit, fontPx, glow)
+        if (glow) drawLongSyllableGlow(layout, geo.units, pos, lit, fontPx)
     }
 }
 

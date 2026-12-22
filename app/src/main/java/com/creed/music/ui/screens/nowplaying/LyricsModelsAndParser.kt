@@ -16,7 +16,12 @@ data class LyricLine(
     val endMs: Long = Long.MAX_VALUE,
     val align: LyricAlign = LyricAlign.Start,
     /** Small "background vocal" style line, e.g. "(Shine, shine)". */
-    val isBackground: Boolean = false
+    val isBackground: Boolean = false,
+    /** Optional line-level subtitle from <itunes:translations>. */
+    val translation: String? = null,
+    /** Optional romanized/phonetic line from <itunes:transliterations>. */
+    val pronunciationText: String? = null,
+    val pronunciationWords: List<LyricWord> = emptyList()
 )
 
 private val lrcLineTag = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
@@ -162,10 +167,29 @@ fun parseTtml(raw: String): List<LyricLine> {
         val agentAlignMap = mutableMapOf<String, LyricAlign>()
         val personAgents = mutableListOf<String>()
 
+        val preferredLang = java.util.Locale.getDefault().language.lowercase()
+        var inTranslation = false
+        var currentTranslationMatches = false
+        var pickedTranslationLang = false
+        val translationsByKey = mutableMapOf<String, String>()
+
+        var inTransliteration = false
+        var currentTranslitKey: String? = null
+        val translitByKey = mutableMapOf<String, List<LyricWord>>()
+        val metaPlain = StringBuilder()
+        val metaWords = mutableListOf<LyricWord>()
+        var metaTextFor: String? = null
+        var inMetaSpan = false
+        var metaSpanBegin = -1L
+        var metaSpanEnd = -1L
+        val metaSpanText = StringBuilder()
+        var metaSawWhitespace = false
+
         var inP = false
         var pBegin = -1L
         var pEnd = -1L
         var pAgent: String? = null
+        var pKey: String? = null
         val plain = StringBuilder()
         val mainWords = mutableListOf<LyricWord>()
         val bgWords = mutableListOf<LyricWord>()
@@ -203,13 +227,25 @@ fun parseTtml(raw: String): List<LyricLine> {
                             }
                         }
                     }
-                    "p" -> {
-                        inP = true
-                        pBegin = parser.attr("begin")?.let(::parseTtmlTimestamp) ?: -1L
-                        pEnd = parser.attr("end")?.let(::parseTtmlTimestamp) ?: -1L
-                        pAgent = parser.attr("agent")
-                        plain.clear(); mainWords.clear(); bgWords.clear(); stack.clear()
-                        bgDepth = 0; lastList = null
+                    "translation" -> {
+                        val lang = parser.attr("lang")?.lowercase().orEmpty()
+                        val langBase = lang.substringBefore("-")
+                        inTranslation = true
+                        currentTranslationMatches = (langBase == preferredLang) || !pickedTranslationLang
+                        if (langBase == preferredLang) {
+                            translationsByKey.clear()
+                            pickedTranslationLang = true
+                        }
+                    }
+                    "transliteration" -> {
+                        inTransliteration = true
+                    }
+                    "text" -> if (inTranslation || inTransliteration) {
+                        metaTextFor = parser.attr("for")
+                        metaPlain.clear()
+                        metaWords.clear()
+                        metaSawWhitespace = false
+                        currentTranslitKey = metaTextFor
                     }
                     "span" -> if (inP) {
                         val parentIgnored = stack.lastOrNull()?.ignore == true
@@ -223,18 +259,43 @@ fun parseTtml(raw: String): List<LyricLine> {
                             beginMs = parser.attr("begin")?.let(::parseTtmlTimestamp) ?: -1L,
                             endMs = parser.attr("end")?.let(::parseTtmlTimestamp) ?: -1L
                         )
+                    } else if (inTransliteration && metaTextFor != null) {
+                        inMetaSpan = true
+                        metaSpanBegin = parser.attr("begin")?.let(::parseTtmlTimestamp) ?: -1L
+                        metaSpanEnd = parser.attr("end")?.let(::parseTtmlTimestamp) ?: -1L
+                        metaSpanText.clear()
+                    }
+                    "p" -> {
+                        inP = true
+                        pBegin = parser.attr("begin")?.let(::parseTtmlTimestamp) ?: -1L
+                        pEnd = parser.attr("end")?.let(::parseTtmlTimestamp) ?: -1L
+                        pAgent = parser.attr("agent")
+                        pKey = parser.attr("key")
+                        plain.clear(); mainWords.clear(); bgWords.clear(); stack.clear()
+                        bgDepth = 0; lastList = null
                     }
                     "br" -> if (inP && stack.isEmpty()) plain.append(' ')
                 }
 
-                XmlPullParser.TEXT -> if (inP) {
+                XmlPullParser.TEXT -> {
                     val t = parser.text ?: ""
-                    if (t.isBlank()) {
-                        // whitespace between <span>s is the space between words
-                        addTrailingSpace(lastList)
-                    } else {
-                        val top = stack.lastOrNull()
-                        if (top != null) top.text.append(t) else plain.append(t)
+                    if (inP) {
+                        if (t.isBlank()) {
+                            // whitespace between <span>s is the space between words
+                            addTrailingSpace(lastList)
+                        } else {
+                            val top = stack.lastOrNull()
+                            if (top != null) top.text.append(t) else plain.append(t)
+                        }
+                    } else if (inMetaSpan) {
+                        metaSpanText.append(t)
+                    } else if ((inTranslation || inTransliteration) && metaTextFor != null) {
+                        if (t.isBlank() && inTransliteration) {
+                            metaSawWhitespace = true
+                            addTrailingSpace(metaWords)
+                        } else {
+                            metaPlain.append(t)
+                        }
                     }
                 }
 
@@ -252,6 +313,48 @@ fun parseTtml(raw: String): List<LyricLine> {
                             target.add(LyricWord(startMs = begin, text = txt, endMs = ctx.endMs))
                             lastList = target
                         }
+                    } else if (inMetaSpan) {
+                        inMetaSpan = false
+                        val txt = metaSpanText.toString()
+                        if (txt.isNotBlank()) {
+                            metaWords += LyricWord(
+                                startMs = metaSpanBegin.coerceAtLeast(0L),
+                                text = txt,
+                                endMs = metaSpanEnd
+                            )
+                        }
+                    }
+                    "text" -> if ((inTranslation || inTransliteration) && metaTextFor != null) {
+                        val key = metaTextFor!!
+                        if (inTranslation && currentTranslationMatches) {
+                            val line = metaPlain.toString().replace(Regex("\\s+"), " ").trim()
+                            if (line.isNotEmpty()) translationsByKey[key] = line
+                        }
+                        if (inTransliteration && !translitByKey.containsKey(key)) {
+                            val normalized = if (metaWords.isNotEmpty()) {
+                                val spaced = if (!metaSawWhitespace && metaWords.size > 1) {
+                                    metaWords.mapIndexed { idx, w ->
+                                        if (idx < metaWords.lastIndex && !w.text.endsWith(" ")) {
+                                            w.copy(text = w.text + " ")
+                                        } else w
+                                    }
+                                } else metaWords
+                                cleanWords(spaced)
+                            } else {
+                                val line = metaPlain.toString().replace(Regex("\\s+"), " ").trim()
+                                if (line.isNotEmpty()) listOf(LyricWord(0L, line, -1L)) else emptyList()
+                            }
+                            if (normalized.isNotEmpty()) translitByKey[key] = normalized
+                        }
+                        metaTextFor = null
+                        currentTranslitKey = null
+                    }
+                    "translation" -> {
+                        inTranslation = false
+                        currentTranslationMatches = false
+                    }
+                    "transliteration" -> {
+                        inTransliteration = false
                     }
                     "p" -> if (inP) {
                         inP = false
@@ -265,6 +368,8 @@ fun parseTtml(raw: String): List<LyricLine> {
                             }
                         }
                         val out = mutableListOf<LyricLine>()
+                        val lineTranslation = pKey?.let { translationsByKey[it] }
+                        val rawPronWords = pKey?.let { translitByKey[it] }.orEmpty()
 
                         val bg = cleanWords(bgWords)
                         if (bg.isNotEmpty()) {
@@ -282,6 +387,11 @@ fun parseTtml(raw: String): List<LyricLine> {
 
                         val main = cleanWords(mainWords)
                         val mainStart = if (pBegin >= 0) pBegin else main.firstOrNull()?.startMs ?: 0L
+                        val pronWords = rawPronWords.map { w ->
+                            if (w.startMs == 0L && mainStart > 0L) w.copy(startMs = mainStart) else w
+                        }
+                        val pronText = pronWords.joinToString("") { it.text }.takeIf { it.isNotEmpty() }
+
                         if (main.isNotEmpty()) {
                             out += LyricLine(
                                 startMs = mainStart,
@@ -290,7 +400,10 @@ fun parseTtml(raw: String): List<LyricLine> {
                                 endMs = pEnd.takeIf { it >= 0 }
                                     ?: main.last().endMs.takeIf { it >= 0 }
                                     ?: Long.MAX_VALUE,
-                                align = align
+                                align = align,
+                                translation = lineTranslation,
+                                pronunciationText = pronText,
+                                pronunciationWords = pronWords
                             )
                         } else {
                             val line = plain.toString().replace(Regex("\\s+"), " ").trim()
@@ -299,7 +412,10 @@ fun parseTtml(raw: String): List<LyricLine> {
                                     startMs = mainStart,
                                     text = line,
                                     endMs = pEnd.takeIf { it >= 0 } ?: Long.MAX_VALUE,
-                                    align = align
+                                    align = align,
+                                    translation = lineTranslation,
+                                    pronunciationText = pronText,
+                                    pronunciationWords = pronWords
                                 )
                             }
                         }
