@@ -74,6 +74,30 @@ interface MusicDao {
     @Query("DELETE FROM tracks")
     suspend fun clearAllTracks()
 
+    @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC")
+    suspend fun getPlaylistTrackLinksOnce(playlistId: String): List<PlaylistTrackEntity>
+
+    @Upsert
+    suspend fun upsertPlaylistTracks(links: List<PlaylistTrackEntity>)
+
+    @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId")
+    suspend fun deletePlaylistTracksForPlaylist(playlistId: String)
+
+    @Query("DELETE FROM playlist_tracks")
+    suspend fun clearAllPlaylistTracks()
+
+    @Query("UPDATE artists SET isFavorite = :isFavorite WHERE id = :artistId")
+    suspend fun updateArtistFavorite(artistId: String, isFavorite: Boolean)
+
+    @Query("UPDATE playlists SET isFavorite = :isFavorite WHERE id = :playlistId")
+    suspend fun updatePlaylistFavorite(playlistId: String, isFavorite: Boolean)
+
+    @Query("UPDATE tracks SET isFavorite = :isFavorite WHERE id = :trackId")
+    suspend fun updateTrackFavorite(trackId: String, isFavorite: Boolean)
+
+    @Query("UPDATE tracks SET playCount = playCount + 1, lastPlayedEpoch = :playedAtEpoch WHERE id = :trackId")
+    suspend fun recordTrackPlayedLocal(trackId: String, playedAtEpoch: Long)
+
     @Query("""
         SELECT * FROM albums 
         WHERE title LIKE '%' || :query || '%' 
@@ -143,8 +167,14 @@ interface MusicDao {
 }
 
 @Database(
-    entities = [AlbumEntity::class, TrackEntity::class, ArtistEntity::class, PlaylistEntity::class],
-    version = 1,
+    entities = [
+        AlbumEntity::class,
+        TrackEntity::class,
+        ArtistEntity::class,
+        PlaylistEntity::class,
+        PlaylistTrackEntity::class
+    ],
+    version = 3,
     exportSchema = false
 )
 abstract class MusicDatabase : RoomDatabase() {
@@ -160,7 +190,9 @@ abstract class MusicDatabase : RoomDatabase() {
                     context.applicationContext,
                     MusicDatabase::class.java,
                     "jellyfin_music_cache.db"
-                ).build().also { INSTANCE = it }
+                )
+                .fallbackToDestructiveMigration(dropAllTables = true)
+                .build().also { INSTANCE = it }
             }
         }
     }
