@@ -85,10 +85,38 @@ import kotlin.time.Duration.Companion.milliseconds
 sealed class DetailDestination {
     data class Album(val album: SelectedAlbum, val downloadedOnly: Boolean = false) : DetailDestination()
     data class Artist(val artist: SelectedArtist, val downloadedOnly: Boolean = false) : DetailDestination()
-    data class Playlist(val playlist: com.creed.music.JellyfinPlaylist, val downloadedOnly: Boolean = false) : DetailDestination()
+    data class Playlist(
+        val playlist: com.creed.music.JellyfinPlaylist,
+        val downloadedOnly: Boolean = false,
+        val replayTab: com.creed.music.wrapped.model.WrappedTab? = null,
+        val replayYear: Int = java.time.LocalDate.now().year,
+        val replayMonth: Int = java.time.LocalDate.now().monthValue
+    ) : DetailDestination()
     data class Genre(val genreName: String) : DetailDestination()
     data class Settings(val startOnAudioQuality: Boolean = false) : DetailDestination()
     data object Account : DetailDestination()
+    data object WrappedHub : DetailDestination()
+    data class WrappedStories(
+        val tab: com.creed.music.wrapped.model.WrappedTab = com.creed.music.wrapped.model.WrappedTab.YEAR,
+        val year: Int = java.time.LocalDate.now().year
+    ) : DetailDestination()
+    data class WrappedMini(
+        val year: Int = java.time.LocalDate.now().year,
+        val month: Int = java.time.LocalDate.now().monthValue
+    ) : DetailDestination()
+    data class WrappedArtistStats(
+        val artistName: String,
+        val artistId: org.jellyfin.sdk.model.UUID?,
+        val year: Int,
+        val month: Int?
+    ) : DetailDestination()
+    data class WrappedAlbumStats(
+        val albumName: String,
+        val albumArtist: String,
+        val albumId: org.jellyfin.sdk.model.UUID?,
+        val year: Int,
+        val month: Int?
+    ) : DetailDestination()
 }
 
 @Composable
@@ -152,7 +180,8 @@ fun MainScreen() {
     val topImageUrl = when {
         showNowPlaying -> com.creed.music.PlayerManager.currentTrack?.imageUrl
         topDestination is DetailDestination.Album -> topDestination.album.imageUrl
-        topDestination is DetailDestination.Playlist -> topDestination.playlist.imageUrl
+        topDestination is DetailDestination.Playlist ->
+            com.creed.music.ActiveScreenTheme.activeTopUrl ?: topDestination.playlist.imageUrl
         topDestination is DetailDestination.Artist -> com.creed.music.ActiveScreenTheme.activeTopUrl
         else -> null
     }
@@ -183,11 +212,15 @@ fun MainScreen() {
         }
     }
 
+    val isStoryFullScreen = topDestination is DetailDestination.WrappedStories ||
+            topDestination is DetailDestination.WrappedMini
+
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = scaffoldBg,
             contentWindowInsets = WindowInsets(0.dp),
             bottomBar = {
+                if (isStoryFullScreen) return@Scaffold
                 val resolvedBarColors = if (isAdaptiveScreenOnTop && topImageUrl != null) {
                     val baseBg = chromeColors.background.copy(alpha = 1f)
                     val liftedPill = Color(
@@ -369,7 +402,7 @@ fun MainScreen() {
                     .padding(top = innerPadding.calculateTopPadding())
             ) {
                 // 1. Base Tab Layer
-                Box(
+                if (detailStack.isEmpty() && !showNowPlaying) Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(if (selectedTab !in listOf(0, 1, 3)) Modifier.statusBarsPadding() else Modifier)
@@ -399,6 +432,35 @@ fun MainScreen() {
                             },
                             onAccountClick = {
                                 detailStack.add(DetailDestination.Account)
+                            },
+                            onWrappedStoriesClick = {
+                                detailStack.add(DetailDestination.WrappedHub)
+                            },
+                            onYearlyHighlightClick = { yr ->
+                                detailStack.add(
+                                    DetailDestination.WrappedStories(
+                                        tab = com.creed.music.wrapped.model.WrappedTab.YEAR,
+                                        year = yr
+                                    )
+                                )
+                            },
+                            onMonthlyHighlightClick = { yr, mo ->
+                                detailStack.add(DetailDestination.WrappedMini(year = yr, month = mo))
+                            },
+                            onReplayPlaylistClick = { tab, title, yr, mo ->
+                                detailStack.add(
+                                    DetailDestination.Playlist(
+                                        playlist = com.creed.music.JellyfinPlaylist(
+                                            id = java.util.UUID.nameUUIDFromBytes("creed_replay_${tab.name}_${yr}_$mo".toByteArray()),
+                                            title = title,
+                                            songCount = 0,
+                                            imageUrl = null
+                                        ),
+                                        replayTab = tab,
+                                        replayYear = yr,
+                                        replayMonth = mo
+                                    )
+                                )
                             }
                         )
                         1 -> com.creed.music.NewScreen(
@@ -421,31 +483,37 @@ fun MainScreen() {
                         2 -> com.creed.music.RadioScreen()
                         3 -> {
                             Box(modifier = Modifier.fillMaxSize()) {
-                                com.creed.music.LibraryHubScreen(
-                                    onPlaylistsClick = { libraryPage = "playlists" },
-                                    onArtistsClick = { libraryPage = "artists" },
-                                    onAlbumsClick = { libraryPage = "albums" },
-                                    onSongsClick = { libraryPage = "songs" },
-                                    onMusicVideosClick = { libraryPage = "music_videos" },
-                                    onDownloadedClick = { libraryPage = "downloaded" },
-                                    onAlbumClick = { album ->
-                                        detailStack.add(
-                                            DetailDestination.Album(
-                                                SelectedAlbum(
-                                                    id = album.id,
-                                                    title = album.title,
-                                                    artist = album.artist,
-                                                    imageUrl = album.imageUrl
+                                if (libraryPage == "hub" && detailStack.isEmpty()) {
+                                    com.creed.music.LibraryHubScreen(
+                                        onPlaylistsClick = { libraryPage = "playlists" },
+                                        onArtistsClick = { libraryPage = "artists" },
+                                        onAlbumsClick = { libraryPage = "albums" },
+                                        onSongsClick = { libraryPage = "songs" },
+                                        onMusicVideosClick = { libraryPage = "music_videos" },
+                                        onDownloadedClick = { libraryPage = "downloaded" },
+                                        onAlbumClick = { album ->
+                                            detailStack.add(
+                                                DetailDestination.Album(
+                                                    SelectedAlbum(
+                                                        id = album.id,
+                                                        title = album.title,
+                                                        artist = album.artist,
+                                                        imageUrl = album.imageUrl
+                                                    )
                                                 )
                                             )
-                                        )
-                                    }
-                                )
+                                        }
+                                    )
+                                }
                                 if (libraryPage != "hub") {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .background(colors.background)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) {}
                                     ) {
                                         when (libraryPage) {
                                             "playlists" -> com.creed.music.PlaylistScreen(
@@ -625,6 +693,35 @@ fun MainScreen() {
                             },
                             onAccountClick = {
                                 detailStack.add(DetailDestination.Account)
+                            },
+                            onWrappedStoriesClick = {
+                                detailStack.add(DetailDestination.WrappedHub)
+                            },
+                            onYearlyHighlightClick = { yr ->
+                                detailStack.add(
+                                    DetailDestination.WrappedStories(
+                                        tab = com.creed.music.wrapped.model.WrappedTab.YEAR,
+                                        year = yr
+                                    )
+                                )
+                            },
+                            onMonthlyHighlightClick = { yr, mo ->
+                                detailStack.add(DetailDestination.WrappedMini(year = yr, month = mo))
+                            },
+                            onReplayPlaylistClick = { tab, title, yr, mo ->
+                                detailStack.add(
+                                    DetailDestination.Playlist(
+                                        playlist = com.creed.music.JellyfinPlaylist(
+                                            id = java.util.UUID.nameUUIDFromBytes("creed_replay_${tab.name}_${yr}_$mo".toByteArray()),
+                                            title = title,
+                                            songCount = 0,
+                                            imageUrl = null
+                                        ),
+                                        replayTab = tab,
+                                        replayYear = yr,
+                                        replayMonth = mo
+                                    )
+                                )
                             }
                         )
                     }
@@ -637,7 +734,15 @@ fun MainScreen() {
                                 detailStack.removeAt(detailStack.lastIndex)
                             }
                         }
-                        when (destination) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {}
+                        ) {
+                            when (destination) {
                         is DetailDestination.Genre -> {
                             GenreDetailScreen(
                                 genreName = destination.genreName,
@@ -675,6 +780,9 @@ fun MainScreen() {
                                 PlaylistDetailScreen(
                                     playlist = destination.playlist,
                                     downloadedOnly = destination.downloadedOnly,
+                                    replayTab = destination.replayTab,
+                                    replayYear = destination.replayYear,
+                                    replayMonth = destination.replayMonth,
                                     onBackClick = popTop,
                                     onArtistClick = { artistName, artistId ->
                                         detailStack.add(
@@ -780,6 +888,131 @@ fun MainScreen() {
                                     }
                                 )
                             }
+                            is DetailDestination.WrappedHub -> {
+                                com.creed.music.ui.screens.wrapped.WrappedHubScreen(
+                                    onBackClick = popTop,
+                                    onHighlightReelClick = { tab, yr ->
+                                        detailStack.add(DetailDestination.WrappedStories(tab = tab, year = yr))
+                                    },
+                                    onMonthlyHighlightClick = { yr, mo ->
+                                        detailStack.add(DetailDestination.WrappedMini(year = yr, month = mo))
+                                    },
+                                    onReplayPlaylistClick = { tab, title, yr, mo ->
+                                        detailStack.add(
+                                            DetailDestination.Playlist(
+                                                playlist = com.creed.music.JellyfinPlaylist(
+                                                    id = java.util.UUID.nameUUIDFromBytes("creed_replay_${tab.name}_${yr}_$mo".toByteArray()),
+                                                    title = title,
+                                                    songCount = 0,
+                                                    imageUrl = null
+                                                ),
+                                                replayTab = tab,
+                                                replayYear = yr,
+                                                replayMonth = mo
+                                            )
+                                        )
+                                    },
+                                    onArtistClick = { artistName, artistId ->
+                                        detailStack.add(
+                                            DetailDestination.Artist(
+                                                SelectedArtist(id = artistId, name = artistName)
+                                            )
+                                        )
+                                    },
+                                    onAlbumClick = { album: com.creed.music.JellyfinAlbum ->
+                                        detailStack.add(
+                                            DetailDestination.Album(
+                                                SelectedAlbum(
+                                                    id = album.id,
+                                                    title = album.title,
+                                                    artist = album.artist,
+                                                    imageUrl = album.imageUrl
+                                                )
+                                            )
+                                        )
+                                    },
+                                    onArtistStatsClick = { artistName, artistId, yr, mo ->
+                                        detailStack.add(
+                                            DetailDestination.WrappedArtistStats(
+                                                artistName = artistName,
+                                                artistId = artistId,
+                                                year = yr,
+                                                month = mo
+                                            )
+                                        )
+                                    },
+                                    onAlbumStatsClick = { albumName, albumArtist, albumId, yr, mo ->
+                                        detailStack.add(
+                                            DetailDestination.WrappedAlbumStats(
+                                                albumName = albumName,
+                                                albumArtist = albumArtist,
+                                                albumId = albumId,
+                                                year = yr,
+                                                month = mo
+                                            )
+                                        )
+                                    }
+                                )
+                            }
+                            is DetailDestination.WrappedStories -> {
+                                com.creed.music.ui.screens.wrapped.WrappedStoriesScreen(
+                                    onBackClick = popTop,
+                                    tab = destination.tab,
+                                    year = destination.year
+                                )
+                            }
+                            is DetailDestination.WrappedMini -> {
+                                com.creed.music.ui.screens.wrapped.WrappedStoriesMiniScreen(
+                                    onBackClick = popTop,
+                                    year = destination.year,
+                                    month = destination.month
+                                )
+                            }
+                            is DetailDestination.WrappedArtistStats -> {
+                                com.creed.music.ui.screens.wrapped.WrappedArtistStatsScreen(
+                                    artistName = destination.artistName,
+                                    artistId = destination.artistId,
+                                    year = destination.year,
+                                    month = destination.month,
+                                    onBackClick = popTop,
+                                    onOpenArtist = { artistName, artistId ->
+                                        detailStack.add(
+                                            DetailDestination.Artist(
+                                                SelectedArtist(id = artistId, name = artistName)
+                                            )
+                                        )
+                                    },
+                                    onAlbumClick = { albumName, albumArtist, albumId ->
+                                        detailStack.add(
+                                            DetailDestination.WrappedAlbumStats(
+                                                albumName = albumName,
+                                                albumArtist = albumArtist,
+                                                albumId = albumId,
+                                                year = destination.year,
+                                                month = destination.month
+                                            )
+                                        )
+                                    }
+                                )
+                            }
+                            is DetailDestination.WrappedAlbumStats -> {
+                                com.creed.music.ui.screens.wrapped.WrappedAlbumStatsScreen(
+                                    albumName = destination.albumName,
+                                    albumArtist = destination.albumArtist,
+                                    albumId = destination.albumId,
+                                    year = destination.year,
+                                    month = destination.month,
+                                    onBackClick = popTop,
+                                    onOpenArtist = { artistName, artistId ->
+                                        detailStack.add(
+                                            DetailDestination.Artist(
+                                                SelectedArtist(id = artistId, name = artistName)
+                                            )
+                                        )
+                                    }
+                                )
+                            }
+                            }
                         }
                     }
                 }
@@ -802,7 +1035,12 @@ fun MainScreen() {
                     easing = FastOutSlowInEasing
                 )
             ),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
         ) {
             NowPlayingScreen(
                 onDismiss = { showNowPlaying = false },
