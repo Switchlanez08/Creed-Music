@@ -625,6 +625,7 @@ object DownloadManager {
         val partFile = File(dir, "${track.id}.part")
         trackStates[track.id] = TrackDownloadState.Downloading(0.02f)
 
+        var detectedExt = "flac"
         try {
             val token = JellyfinManager.api?.accessToken
             val conn = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
@@ -636,57 +637,60 @@ object DownloadManager {
                     setRequestProperty("Authorization", "MediaBrowser Token=\"$token\"")
                 }
             }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                val errBody = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull()
-                android.util.Log.e("DownloadManager", "Download HTTP $code for ${track.title}: $errBody")
-                conn.disconnect()
-                partFile.delete()
-                trackStates.remove(track.id)
-                return
-            }
-
-            val totalBytes = conn.contentLengthLong
-            val contentType = conn.contentType
-            val targetBitrate = AppSettingsManager.resolveDownloadBitrate() ?: 256_000
-            val estimatedTranscodeBytes = ((targetBitrate.toLong() / 8L) * 210L).coerceAtLeast(1_500_000L)
-            var downloadedBytes = 0L
-            var detectedExt = "flac"
-            var headerChecked = false
-            var lastUiUpdateMs = 0L
-            var lastUiProgress = 0f
-
-            conn.inputStream.use { input ->
-                FileOutputStream(partFile).use { output ->
-                    val buffer = ByteArray(32 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        if (!headerChecked && read > 0) {
-                            detectedExt = detectAudioExtension(buffer, read, contentType)
-                            headerChecked = true
-                        }
-                        output.write(buffer, 0, read)
-                        downloadedBytes += read
-
-                        val pct = if (totalBytes > 0L) {
-                            (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0.02f, 0.99f)
-                        } else {
-                            val ratio = downloadedBytes.toFloat() / (downloadedBytes.toFloat() + estimatedTranscodeBytes * 0.35f)
-                            ratio.coerceIn(0.04f, 0.95f)
-                        }
-
-                        val now = System.currentTimeMillis()
-                        if (now - lastUiUpdateMs >= 180L && (pct - lastUiProgress) >= 0.015f) {
-                            lastUiUpdateMs = now
-                            lastUiProgress = pct
-                            trackStates[track.id] = TrackDownloadState.Downloading(pct)
-                        }
-                    }
-                    output.flush()
+            try {
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    val errBody = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull()
+                    android.util.Log.e("DownloadManager", "Download HTTP $code for ${track.title}: $errBody")
+                    partFile.delete()
+                    trackStates.remove(track.id)
+                    return
                 }
+
+                val totalBytes = conn.contentLengthLong
+                val contentType = conn.contentType
+                val targetBitrate = AppSettingsManager.resolveDownloadBitrate() ?: 256_000
+                val estimatedTranscodeBytes = ((targetBitrate.toLong() / 8L) * 210L).coerceAtLeast(1_500_000L)
+                var downloadedBytes = 0L
+                var headerChecked = false
+                var lastUiUpdateMs = 0L
+                var lastUiProgress = 0f
+
+                conn.inputStream.use { input ->
+                    FileOutputStream(partFile).use { output ->
+                        val buffer = ByteArray(32 * 1024)
+                        while (true) {
+                            val active = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive != false
+                            if (!active) break
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            if (!headerChecked && read > 0) {
+                                detectedExt = detectAudioExtension(buffer, read, contentType)
+                                headerChecked = true
+                            }
+                            output.write(buffer, 0, read)
+                            downloadedBytes += read
+
+                            val pct = if (totalBytes > 0L) {
+                                (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0.02f, 0.99f)
+                            } else {
+                                val ratio = downloadedBytes.toFloat() / (downloadedBytes.toFloat() + estimatedTranscodeBytes * 0.35f)
+                                ratio.coerceIn(0.04f, 0.95f)
+                            }
+
+                            val now = System.currentTimeMillis()
+                            if (now - lastUiUpdateMs >= 180L && (pct - lastUiProgress) >= 0.015f) {
+                                lastUiUpdateMs = now
+                                lastUiProgress = pct
+                                trackStates[track.id] = TrackDownloadState.Downloading(pct)
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+            } finally {
+                runCatching { conn.disconnect() }
             }
-            conn.disconnect()
             val finalFile = File(dir, "${track.id}.$detectedExt")
             if (partFile.exists() && partFile.length() > 0L) {
                 partFile.renameTo(finalFile)
