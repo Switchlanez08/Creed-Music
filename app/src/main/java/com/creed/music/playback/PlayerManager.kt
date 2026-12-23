@@ -276,6 +276,8 @@ object PlayerManager {
             autoplayQueue = emptyList()
             lastAutoplaySeedId = null
         }
+        savePlaybackSession(force = true)
+        PlaybackService.refreshCustomLayout()
     }
 
     private fun refreshAutoplayQueue(seedId: UUID, force: Boolean = false) {
@@ -358,6 +360,7 @@ object PlayerManager {
                 put("durationMs", durationMs.coerceAtLeast(0L))
                 put("shuffle", isShuffleEnabled)
                 put("repeatMode", repeatMode.name)
+                put("autoplay", isAutoplayEnabled)
                 put("queue", arr)
             }
             ctx.getSharedPreferences(SESSION_PREFS_NAME, Context.MODE_PRIVATE)
@@ -402,6 +405,7 @@ object PlayerManager {
             val savedPos = root.optLong("positionMs", 0L).coerceAtLeast(0L)
             val savedDur = root.optLong("durationMs", 0L).coerceAtLeast(0L)
             val savedShuffle = root.optBoolean("shuffle", false)
+            val savedAutoplay = root.optBoolean("autoplay", true)
             val savedRepeat = runCatching {
                 RepeatMode.valueOf(root.optString("repeatMode", RepeatMode.OFF.name))
             }.getOrDefault(RepeatMode.OFF)
@@ -413,6 +417,7 @@ object PlayerManager {
             currentPositionMs = savedPos
             durationMs = savedDur
             isShuffleEnabled = savedShuffle
+            isAutoplayEnabled = savedAutoplay
             repeatMode = savedRepeat
             isPlaying = false
 
@@ -1504,7 +1509,7 @@ object PlayerManager {
         }
         appContext?.let { connectMediaController(it) }
         val initialCachedGain = JellyfinManager.getCachedNormalizationMultiplier(track.id)
-        currentSoundCheckGain = initialCachedGain ?: 0.78f
+        currentSoundCheckGain = initialCachedGain ?: 1.0f
         player.volume = effectiveGain(currentSoundCheckGain)
 
         if (track.albumTitle.equals("Radio", ignoreCase = true)) {
@@ -1572,6 +1577,78 @@ object PlayerManager {
         }
     }
 
+    /** Takes over a queue started from the car, so skip, history and resume work. Main thread only. */
+    fun adoptCarQueue(
+        items: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long
+    ): androidx.media3.session.MediaSession.MediaItemsWithStartPosition {
+        val playable = items.mapNotNull { item ->
+            val id = runCatching { UUID.fromString(item.mediaId.removePrefix("auto_track:")) }.getOrNull()
+                ?: return@mapNotNull null
+            val meta = item.mediaMetadata
+            val label = meta.subtitle?.toString()
+            val track = PlayingTrack(
+                id = id,
+                title = meta.title?.toString() ?: "Unknown",
+                artist = meta.artist?.toString() ?: "Unknown Artist",
+                albumTitle = meta.albumTitle?.toString() ?: "",
+                imageUrl = meta.artworkUri?.toString(),
+                isLossless = label?.contains("Lossless") == true,
+                losslessLabel = label,
+                audioDetails = null,
+                isExplicit = meta.extras?.containsKey(
+                    androidx.media3.session.MediaConstants.EXTRAS_KEY_IS_EXPLICIT
+                ) == true,
+                isVideo = false
+            )
+            val uri = resolveTrackUri(track) ?: return@mapNotNull null
+            Triple(track, buildMediaItem(track, uri).buildUpon().setMediaMetadata(meta).build(), item.mediaId)
+        }
+        if (playable.isEmpty()) {
+            return androidx.media3.session.MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0L)
+        }
+        val wantedId = items.getOrNull(startIndex)?.mediaId
+        val index = playable.indexOfFirst { it.third == wantedId }.coerceAtLeast(0)
+        val position = startPositionMs.coerceAtLeast(0L)
+        val track = playable[index].first
+
+        cancelActiveCrossfade()
+        queue = playable.map { it.first }
+        currentIndex = index
+        currentTrack = track
+        currentPositionMs = position
+        durationMs = 0L
+        isShuffleEnabled = false
+        activeRadioStationName = null
+        syncExoRepeatMode()
+        notifyTrackStarted(track, position)
+        if (isAutoplayEnabled) refreshAutoplayQueue(queue.last().id)
+        PlaybackService.refreshCustomLayout()
+
+        return androidx.media3.session.MediaSession.MediaItemsWithStartPosition(
+            playable.map { it.second },
+            index,
+            position
+        )
+    }
+
+    /** The saved queue, for when the car asks to resume. Main thread only. */
+    fun resumptionItems(): androidx.media3.session.MediaSession.MediaItemsWithStartPosition? {
+        val track = queue.getOrNull(currentIndex) ?: return null
+        val uri = resolveTrackUri(track) ?: return null
+        var items = listOf(buildMediaItem(track, uri))
+        var index = 0
+        val all = queue.mapNotNull { t -> resolveTrackUri(t)?.let { buildMediaItem(t, it) } }
+        if (all.size == queue.size) {
+            items = all
+            index = currentIndex
+        }
+        return androidx.media3.session.MediaSession.MediaItemsWithStartPosition(
+            items, index, currentPositionMs.coerceAtLeast(0L)
+        )
+    }
+
     fun togglePlayPause() {
         if (PcCastManager.isConnected) {
             PcCastManager.sendPlayPause()
@@ -1625,14 +1702,30 @@ object PlayerManager {
             }
             // 2. End of queue + Repeat All -> wrap back to start
             repeatMode == RepeatMode.ALL -> {
-                playTracks(queue, 0, completedPrevious = fromAutoAdvance)
+                if (!PcCastManager.isConnected && player != null && player.mediaItemCount == queue.size && player.mediaItemCount > 0) {
+                    player.seekTo(0, 0L)
+                    completeFullQueueGaplessTransition(0)
+                    if (!player.isPlaying) player.play()
+                } else {
+                    playTracks(queue, 0, completedPrevious = fromAutoAdvance)
+                }
             }
             // 3. End of queue + Autoplay ON -> append similar track onto queue so Previous works
             isAutoplayEnabled && autoplayQueue.isNotEmpty() -> {
                 val nextAuto = autoplayQueue.first()
                 autoplayQueue = autoplayQueue.drop(1)
                 val updatedQueue = queue + nextAuto
-                playTracks(updatedQueue, updatedQueue.lastIndex, completedPrevious = fromAutoAdvance)
+                val nextIdx = updatedQueue.lastIndex
+                val nextUri = if (!PcCastManager.isConnected) resolveTrackUri(nextAuto) else null
+                if (player != null && nextUri != null && player.mediaItemCount == queue.size) {
+                    queue = updatedQueue
+                    player.addMediaItem(buildMediaItem(nextAuto, nextUri))
+                    player.seekTo(nextIdx, 0L)
+                    completeFullQueueGaplessTransition(nextIdx)
+                    if (!player.isPlaying) player.play()
+                } else {
+                    playTracks(updatedQueue, nextIdx, completedPrevious = fromAutoAdvance)
+                }
                 if (autoplayQueue.size < 5) {
                     refreshAutoplayQueue(nextAuto.id, force = true)
                 }
@@ -1670,11 +1763,18 @@ object PlayerManager {
             val prevIndex = ((currentIndex - 1 downTo 0) + (queue.lastIndex downTo currentIndex + 1))
                 .firstOrNull { isTrackAvailableForPlayback(queue[it].id) }
                 ?: if (currentIndex - 1 < 0) queue.lastIndex else currentIndex - 1
-            playTracks(queue, prevIndex)
+            if (player.mediaItemCount == queue.size && prevIndex in 0 until player.mediaItemCount) {
+                player.seekTo(prevIndex, 0L)
+                completeFullQueueGaplessTransition(prevIndex)
+                if (!player.isPlaying) player.play()
+            } else {
+                playTracks(queue, prevIndex)
+            }
         }
     }
 
     fun seekToFraction(fraction: Float) {
+        if (currentTrack?.albumTitle.equals("Radio", ignoreCase = true)) return
         if (PcCastManager.isConnected) {
             val dur = PcCastManager.remoteDurationMs.takeIf { it > 0L } ?: durationMs
             if (dur > 0L) {

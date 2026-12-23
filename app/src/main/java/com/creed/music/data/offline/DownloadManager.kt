@@ -228,14 +228,17 @@ object DownloadManager {
             val coverKey = (albumId ?: expectedId).toString().lowercase()
             val offlineArtFile = getOfflineArtworkDir()?.let { File(it, "$coverKey.jpg") }
                 ?.takeIf { it.exists() && it.length() > 0L }
-            val resolvedImageUrl = offlineArtFile?.let { Uri.fromFile(it).toString() }
+            val resolvedImageUrl = offlineArtFile?.let { fileToShareableUri(it) }
                 ?: obj.optString("imageUrl").takeIf { it.isNotBlank() }
+            val savedAlbum = albumId?.let { getOfflineAlbumDetail(it) }
 
             val track = PlayingTrack(
                 id = expectedId,
                 title = obj.optString("title", "Unknown Track"),
-                artist = obj.optString("artist", "Unknown Artist"),
-                albumTitle = obj.optString("albumTitle", "Single"),
+                artist = savedAlbum?.artistName?.takeIf { it.isNotBlank() }
+                    ?: obj.optString("artist", "Unknown Artist"),
+                albumTitle = savedAlbum?.title?.takeIf { it.isNotBlank() }
+                    ?: obj.optString("albumTitle", "Single"),
                 albumId = albumId,
                 discNumber = obj.optInt("discNumber", 1),
                 trackNumber = obj.optInt("trackNumber", 1),
@@ -251,6 +254,31 @@ object DownloadManager {
         }.getOrNull()
     }
 
+    private fun fileToShareableUri(file: File): String {
+        val ctx = appContext ?: return Uri.fromFile(file).toString()
+        return runCatching {
+            androidx.core.content.FileProvider.getUriForFile(
+                ctx,
+                "${ctx.packageName}.fileprovider",
+                file
+            ).also { uri ->
+                listOf(
+                    "com.google.android.projection.gearhead",
+                    "com.google.android.gms",
+                    "com.google.android.autosimulator"
+                ).forEach { pkg ->
+                    runCatching {
+                        ctx.grantUriPermission(
+                            pkg,
+                            uri,
+                            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    }
+                }
+            }.toString()
+        }.getOrElse { Uri.fromFile(file).toString() }
+    }
+
     fun getOfflineTrack(trackId: UUID): PlayingTrack? = downloadedTracks[trackId]
 
     fun getOfflineAlbumDetail(albumId: UUID): JellyfinAlbumDetail? {
@@ -261,7 +289,7 @@ object DownloadManager {
             val obj = JSONObject(file.readText(Charsets.UTF_8))
             val coverKey = albumId.toString().lowercase()
             val offlineArtFile = getOfflineArtworkDir()?.let { File(it, "$coverKey.jpg") }?.takeIf { it.exists() && it.length() > 0L }
-            val resolvedImageUrl = offlineArtFile?.let { Uri.fromFile(it).toString() }
+            val resolvedImageUrl = offlineArtFile?.let { fileToShareableUri(it) }
                 ?: obj.optString("imageUrl").takeIf { it.isNotBlank() }
 
             val tracksArr = obj.optJSONArray("tracks") ?: org.json.JSONArray()
@@ -716,14 +744,15 @@ object DownloadManager {
 
                 downloadCompanionAssets(enrichedTrack)
 
+                val savedAlbum = enrichedTrack.albumId?.let { getOfflineAlbumDetail(it) }
                 val coverKey = (enrichedTrack.albumId ?: enrichedTrack.id).toString().lowercase()
                 val offlineArtFile = getOfflineArtworkDir()?.let { File(it, "$coverKey.jpg") }
                     ?.takeIf { it.exists() && it.length() > 0L }
-                val finalTrack = if (offlineArtFile != null) {
-                    enrichedTrack.copy(imageUrl = Uri.fromFile(offlineArtFile).toString())
-                } else {
-                    enrichedTrack
-                }
+                val finalTrack = enrichedTrack.copy(
+                    artist = savedAlbum?.artistName?.takeIf { it.isNotBlank() } ?: enrichedTrack.artist,
+                    albumTitle = savedAlbum?.title?.takeIf { it.isNotBlank() } ?: enrichedTrack.albumTitle,
+                    imageUrl = offlineArtFile?.let { fileToShareableUri(it) } ?: enrichedTrack.imageUrl
+                )
 
                 val nowMs = System.currentTimeMillis()
                 writeMetadataFile(File(dir, "${track.id}.json"), finalTrack, nowMs)
