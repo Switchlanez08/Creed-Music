@@ -1769,6 +1769,20 @@ object JellyfinManager {
                     }
                 }
 
+                val parsedTotalMinutes = root.optDouble("totalMinutes", 0.0)
+                val parsedTotalPlays = root.optInt("totalPlays", 0)
+                val parsedSongs = parseSongs()
+                val parsedArtists = parseArtists()
+                val parsedAlbums = parseAlbums()
+                val hasPeriodData = parsedTotalPlays > 0 ||
+                        parsedTotalMinutes > 0.0 ||
+                        parsedSongs.isNotEmpty() ||
+                        parsedArtists.isNotEmpty() ||
+                        parsedAlbums.isNotEmpty()
+                if (!hasPeriodData) {
+                    return@runCatching null
+                }
+
                 com.creed.music.wrapped.model.WrappedStats(
                     period = root.optString("period", period),
                     month = if (root.has("month") && !root.isNull("month")) root.optInt("month") else null,
@@ -1776,14 +1790,14 @@ object JellyfinManager {
                     sourceUsed = root.optString("sourceUsed", ""),
                     activeSources = parseStringList("activeSources"),
                     warnings = parseStringList("warnings"),
-                    totalMinutes = root.optDouble("totalMinutes", 0.0),
-                    totalPlays = root.optInt("totalPlays", 0),
+                    totalMinutes = parsedTotalMinutes,
+                    totalPlays = parsedTotalPlays,
                     uniqueSongs = root.optInt("uniqueSongs", 0),
                     uniqueArtists = root.optInt("uniqueArtists", 0),
                     uniqueAlbums = root.optInt("uniqueAlbums", 0),
-                    topSongs = parseSongs(),
-                    topArtists = parseArtists(),
-                    topAlbums = parseAlbums(),
+                    topSongs = parsedSongs,
+                    topArtists = parsedArtists,
+                    topAlbums = parsedAlbums,
                     topMoods = parseShares("topMoods"),
                     topGenres = parseShares("topGenres"),
                     monthlyMinutes = monthlyList,

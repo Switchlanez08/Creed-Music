@@ -113,6 +113,7 @@ fun HomeScreen(
     var secondGenreSection by remember { mutableStateOf<JellyfinHomeGenreSection?>(null) }
     var decadeSection by remember { mutableStateOf<JellyfinDecadeSection?>(null) }
     var secondDecadeSection by remember { mutableStateOf<JellyfinDecadeSection?>(null) }
+    var replayMonthStats by remember { mutableStateOf<com.creed.music.wrapped.model.WrappedStats?>(null) }
     var replayYearStats by remember { mutableStateOf<com.creed.music.wrapped.model.WrappedStats?>(null) }
     var replayAllTimeStats by remember { mutableStateOf<com.creed.music.wrapped.model.WrappedStats?>(null) }
     var isLoading by remember { mutableStateOf(true) }
@@ -180,11 +181,23 @@ fun HomeScreen(
 
             launch {
                 val nowDate = java.time.LocalDate.now()
+                val prevMonthDate = nowDate.minusMonths(1)
                 val targetReplayYear = if (nowDate.monthValue == 1 && nowDate.dayOfMonth <= 15) {
                     nowDate.year - 1
                 } else {
                     nowDate.year
                 }
+                replayMonthStats = JellyfinManager.getWrappedStats(
+                    period = "month",
+                    year = prevMonthDate.year,
+                    month = prevMonthDate.monthValue,
+                    forceNetwork = false
+                ) ?: JellyfinManager.getWrappedStats(
+                    period = "month",
+                    year = prevMonthDate.year,
+                    month = prevMonthDate.monthValue,
+                    forceNetwork = true
+                )
                 replayYearStats = JellyfinManager.getWrappedStats(
                     period = "year",
                     year = targetReplayYear,
@@ -309,13 +322,14 @@ fun HomeScreen(
                 val prevMonthDate = nowDate.minusMonths(1)
                 val prevMonthName = prevMonthDate.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
 
-                val showMonthlyInTopPicks = dayOfMonth in 1..5
-                val showMonthlyInReplay = true
+                val showMonthlyInTopPicks = (dayOfMonth in 1..5) && replayMonthStats != null
+                val showMonthlyInReplay = replayMonthStats != null
 
                 val isLastWeekOfNov = nowDate.monthValue == 11 && dayOfMonth >= 24
-                val showYearInTopPicks = isLastWeekOfNov || nowDate.monthValue == 12
+                val showYearInTopPicks = (isLastWeekOfNov || nowDate.monthValue == 12) && replayYearStats != null
                 val targetReplayYear = if (nowDate.monthValue == 1 && dayOfMonth <= 15) nowDate.year - 1 else nowDate.year
-                val showYearInReplay = (nowDate.monthValue == 12) || (nowDate.monthValue == 1 && dayOfMonth <= 15)
+                val showYearInReplay = ((nowDate.monthValue == 12) || (nowDate.monthValue == 1 && dayOfMonth <= 15)) && replayYearStats != null
+                val showAllTimeInReplay = replayAllTimeStats != null
                 val targetShortYear = "'${(targetReplayYear % 100).toString().padStart(2, '0')}"
 
                 // 1. Top Picks for You
@@ -400,14 +414,14 @@ fun HomeScreen(
                 }
 
                 // 1B. Yearly Highlight Reel Banner (entire month of December) or Monthly Highlight Reel Banner (days 1-7)
-                if (nowDate.monthValue == 12) {
+                if (nowDate.monthValue == 12 && replayYearStats != null) {
                     item(key = "section_yearly_highlight_reel", contentType = "yearly_highlight_card") {
                         HomeYearlyHighlightCard(
                             year = targetReplayYear,
                             onClick = { onYearlyHighlightClick(targetReplayYear) }
                         )
                     }
-                } else if (dayOfMonth in 1..7) {
+                } else if (dayOfMonth in 1..7 && replayMonthStats != null) {
                     item(key = "section_monthly_highlight_reel", contentType = "monthly_highlight_card") {
                         HomeMonthlyHighlightCard(
                             year = prevMonthDate.year,
@@ -541,16 +555,19 @@ fun HomeScreen(
                 }
 
                 // 4A. Replay: Your Top Music (calendar-filtered Monthly, Year, and All Time)
-                item(key = "section_replay_shelf", contentType = "replay_row") {
-                    HomeReplayShelf(
-                        yearStats = replayYearStats,
-                        allTimeStats = replayAllTimeStats,
-                        showMonthly = showMonthlyInReplay,
-                        monthlyDate = prevMonthDate,
-                        showYear = showYearInReplay,
-                        replayYear = targetReplayYear,
-                        onCardClick = onReplayPlaylistClick
-                    )
+                if (showMonthlyInReplay || showYearInReplay || showAllTimeInReplay) {
+                    item(key = "section_replay_shelf", contentType = "replay_row") {
+                        HomeReplayShelf(
+                            yearStats = replayYearStats,
+                            allTimeStats = replayAllTimeStats,
+                            showMonthly = showMonthlyInReplay,
+                            monthlyDate = prevMonthDate,
+                            showYear = showYearInReplay,
+                            showAllTime = showAllTimeInReplay,
+                            replayYear = targetReplayYear,
+                            onCardClick = onReplayPlaylistClick
+                        )
+                    }
                 }
 
                 // 5. More Like [Recently Played Album] >
@@ -926,8 +943,10 @@ fun HomeScreen(
                 }
 
                 // 12. Listen Back (Full-Width Highlight Reel Story Card at the very bottom)
-                item(key = "section_listen_back", contentType = "listen_back_card") {
-                    HomeListenBackCard(onClick = onWrappedStoriesClick)
+                if (replayYearStats != null || replayAllTimeStats != null) {
+                    item(key = "section_listen_back", contentType = "listen_back_card") {
+                        HomeListenBackCard(onClick = onWrappedStoriesClick)
+                    }
                 }
             }
         }
@@ -1940,6 +1959,7 @@ private fun HomeReplayShelf(
     showMonthly: Boolean,
     monthlyDate: java.time.LocalDate,
     showYear: Boolean,
+    showAllTime: Boolean,
     replayYear: Int,
     onCardClick: (com.creed.music.wrapped.model.WrappedTab, String, Int, Int) -> Unit
 ) {
@@ -2105,62 +2125,64 @@ private fun HomeReplayShelf(
                 }
             }
 
-            item(key = "replay_card_all_time") {
-                com.creed.music.wrapped.media.AnimatedReplayCover(
-                    colors = com.creed.music.wrapped.media.replayGradientColorsFor(
-                        com.creed.music.wrapped.model.WrappedTab.ALL_TIME,
-                        now
-                    ),
-                    modifier = Modifier
-                        .width(265.dp)
-                        .height(345.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            onCardClick(
-                                com.creed.music.wrapped.model.WrappedTab.ALL_TIME,
-                                "Replay All Time",
-                                now.year,
-                                now.monthValue
-                            )
-                        }
-                ) {
-                    Box(
+            if (showAllTime) {
+                item(key = "replay_card_all_time") {
+                    com.creed.music.wrapped.media.AnimatedReplayCover(
+                        colors = com.creed.music.wrapped.media.replayGradientColorsFor(
+                            com.creed.music.wrapped.model.WrappedTab.ALL_TIME,
+                            now
+                        ),
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(18.dp)
+                            .width(265.dp)
+                            .height(345.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                onCardClick(
+                                    com.creed.music.wrapped.model.WrappedTab.ALL_TIME,
+                                    "Replay All Time",
+                                    now.year,
+                                    now.monthValue
+                                )
+                            }
                     ) {
-                        Column(
+                        Box(
                             modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .padding(bottom = 16.dp)
+                                .fillMaxSize()
+                                .padding(18.dp)
                         ) {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .padding(bottom = 16.dp)
+                            ) {
+                                Text(
+                                    text = "Replay",
+                                    fontSize = 30.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-0.5).sp,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "All\nTime",
+                                    fontSize = 68.sp,
+                                    lineHeight = 66.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = (-2).sp,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(top = 12.dp)
+                                )
+                            }
                             Text(
-                                text = "Replay",
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.5).sp,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "All\nTime",
-                                fontSize = 68.sp,
-                                lineHeight = 66.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = (-2).sp,
-                                color = Color.White,
-                                modifier = Modifier.padding(top = 12.dp)
+                                text = allTimeArtistsText,
+                                fontSize = 12.5.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White.copy(alpha = 0.92f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.align(Alignment.BottomStart)
                             )
                         }
-                        Text(
-                            text = allTimeArtistsText,
-                            fontSize = 12.5.sp,
-                            lineHeight = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White.copy(alpha = 0.92f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.align(Alignment.BottomStart)
-                        )
                     }
                 }
             }
