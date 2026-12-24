@@ -22,17 +22,12 @@ Core library browsing, standard LRC lyrics, music videos, and offline downloads 
 
 ---
 
-## What’s New in v1.3.0
+## What’s New in v1.3.1
 
-<p align="center">
-  <img src="screenshots/banners/whats-new-v1.3.0.jpg" width="100%" alt="What’s new in v1.3.0: Wrapped, lyrics translation and pronunciation, favourites filter, auto-download, library sync and casting">
-</p>
-
-- **Wrapped:** listening stats by month, year and all time
-- **Improved TTML lyrics** with translation and pronunciation
-- **Filter your library by favourites**
-- **Auto-download settings** and **improved library sync**
-- **UPnP/DLNA** and **Jellyfin remote casting**
+- **Rebrand to Lunar Music:** Renamed package ID to `com.switchlanez08.lunarmusic` with updated app labels, local preferences, and notification channels (keeping compatibility fallbacks for legacy icon pack intents and smart playlist markers).
+- **Android Auto:** Three-tab car browsing across **Home**, **Library**, and **Downloads**, with **Track Mix** and **Album Mix** shortcuts, **Recently Played** albums and playlists, inline **Radios** and **Moods** grids, offline download browsing, and custom **Favourite**, **Autoplay**, **Shuffle**, and **Repeat** Now Playing controls.
+- **Animated covers fix:** Fixed a thin line that could appear below the artist header while an animated cover was playing.
+- **Replay & Listen Back checks:** Listening recap cards, Highlight Reel banners, Replay shelves, and Listen Back now stay hidden when the companion server plugin isn't installed or a period has no listening data.
 
 ---
 
