@@ -15,7 +15,7 @@
 
 **Lunar Music** is an open-source, native Android music and music-video client for **Jellyfin**. Built from the ground up with Jetpack Compose and Material 3, it brings modern streaming visuals to your self-hosted library—featuring **H.264 MP4 animated album covers**, **word-by-word TTML karaoke lyrics**, **integrated music video playback**, **TV/PC casting** (including **UPnP/DLNA** and **Jellyfin remote casting**), and **installable APK icon packs**, **rule-based smart playlists**, and a **dedicated landscape layout**.
 
-Core library browsing, standard LRC lyrics, music videos, and offline downloads work out of the box with Jellyfin, while animated MP4 covers, TTML lyrics, Essential album tagging, and real-world popularity rankings are powered by the companion open-source **[Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)**.
+Core library browsing, standard LRC lyrics, music videos, and offline downloads work out of the box with Jellyfin, while animated MP4 covers, TTML lyrics, Essential album tagging, and real-world popularity rankings are powered by the companion open-source **[Lunar Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)**.
 
 > [!IMPORTANT]
 > **Built and tested on Jellyfin 12.4 and Android 9+.** Requires a running Jellyfin server.
@@ -40,7 +40,7 @@ Core library browsing, standard LRC lyrics, music videos, and offline downloads 
 
 ### Now Playing, Karaoke Lyrics & Video 🔌
 
-Follow every syllable in real time with **TTML timed-text lyrics** powered by the [Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin) (plus **Enhanced LRC**, standard **LRC**, and plain lyrics out of the box), watch **Music Videos** right inside the player, and enjoy **looping H.264 MP4 motion artwork** paired with an **Artwork Color Engine** that adapts gradients across the UI while preserving pure dark tones for monochrome or black artwork.
+Follow every syllable in real time with **TTML timed-text lyrics** powered by the [Lunar Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin) (plus **Enhanced LRC**, standard **LRC**, and plain lyrics out of the box), watch **Music Videos** right inside the player, and enjoy **looping H.264 MP4 motion artwork** paired with an **Artwork Color Engine** that adapts gradients across the UI while preserving pure dark tones for monochrome or black artwork.
 
 > [!TIP]
 > **Seamless Transitions:** Provide **both** a static cover and an H.264 MP4 cover for your artists and albums. For the smoothest visual transition when playback loads, make sure the **static cover is identical to the first frame of the MP4 file**.
@@ -87,7 +87,7 @@ Build playlists that fill themselves. The **Playlist Studio** lets you set a cus
 
 ### Landscape Layout
 
-Creed Music adapts to wide screens with side-by-side layouts: **Album pages** with the Lossless badge, bio, and track list, **Artist pages** with cover art, play button, and latest release, **Now Playing** with full controls and stream quality, **synced Lyrics beside the cover**, and the **Queue** with shuffle, repeat, and Continue Playing, plus options to save or clear it.
+Lunar Music adapts to wide screens with side-by-side layouts: **Album pages** with the Lossless badge, bio, and track list, **Artist pages** with cover art, play button, and latest release, **Now Playing** with full controls and stream quality, **synced Lyrics beside the cover**, and the **Queue** with shuffle, repeat, and Continue Playing, plus options to save or clear it.
 
 <p align="center">
   <img src="screenshots/banners/11-landscape.jpg" width="100%" alt="Landscape mode">
@@ -122,7 +122,7 @@ Look back at your listening by month, year or all time.
 ## Works With
 
 * **[Jellyfin Server](https://jellyfin.org) (12.4+):** Required for core library browsing, audio streaming, music videos, playlists, LRC lyrics, and offline downloads.
-* **[Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)** *(Open Source)*: Companion Jellyfin server plugin required for **H.264 MP4 animated album covers**, **word-by-word TTML lyrics**, **album & artist descriptions and bios** (including artist *From* origin and *Born* dates fetched from Apple Music with fallback to MusicBrainz), automatic **Essential album tagging**, **explicit content rating detection** (scanning iTunes advisory tags to set track ratings to `explicit` and album ratings to `R`), and **Last.fm popularity rankings**.
+* **[Lunar Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)** *(Open Source)*: Companion Jellyfin server plugin required for **H.264 MP4 animated album covers**, **word-by-word TTML lyrics**, **album & artist descriptions and bios** (including artist *From* origin and *Born* dates fetched from Apple Music with fallback to MusicBrainz), automatic **Essential album tagging**, **explicit content rating detection** (scanning iTunes advisory tags to set track ratings to `explicit` and album ratings to `R`), and **Last.fm popularity rankings**.
 * **[Music Tags Plugin](https://github.com/jyourstone/jellyfin-musictags-plugin)** *(Recommended Jellyfin Plugin)*: Extracts embedded `COPYRIGHT`, `GENRE`, and `RELEASETYPE` tags directly from your audio files—required for properly categorizing releases (Albums, EPs, Singles, etc.) on the **Artist Detail** screen, as well as cleaner album copyright info and genre sorting.
 * **[Last.fm API](https://last.fm)** *(Optional, via Server Plugin)*: Powers real-world listener rankings for **Top Songs** on Artist pages, **Popular New Songs** on the New tab, and **popular track indicator dots** on Album pages.
 
@@ -138,7 +138,7 @@ Look back at your listening by month, year or all time.
 </p>
 
 1. Download the latest `.apk` from the **[Releases](https://github.com/Switchlanez08/Creed-Music/releases)** page (or add this repository to **Obtainium** for automatic updates).
-2. *(Recommended)* Install the open-source **[Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)** (to unlock **H.264 MP4 animated covers**, **TTML word-by-word lyrics**, automatic **Essential album tagging**, and **Last.fm popularity rankings**) along with the **[Music Tags](https://github.com/jyourstone/jellyfin-musictags-plugin)** Jellyfin plugin for `COPYRIGHT`, `GENRE`, and `RELEASETYPE` tag extraction (needed to categorize releases properly on Artist pages).
+2. *(Recommended)* Install the open-source **[Lunar Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)** (to unlock **H.264 MP4 animated covers**, **TTML word-by-word lyrics**, automatic **Essential album tagging**, and **Last.fm popularity rankings**) along with the **[Music Tags](https://github.com/jyourstone/jellyfin-musictags-plugin)** Jellyfin plugin for `COPYRIGHT`, `GENRE`, and `RELEASETYPE` tag extraction (needed to categorize releases properly on Artist pages).
 3. *(Optional)* Tag your playlists (`TPFY`, `SARS`, `MOOD`, `ARTIST: <Name>`) and radio streams (`RADIO`) in Jellyfin to populate the curated Home sections, Artist pages, and Radio tab (untagged playlists will appear in **Recommended Playlists**). You can also set where a playlist shows up directly in the app with the **Playlist Studio**.
 4. *(Optional)* Install a standalone **Icon Pack APK** or build your own using the **[Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Template)**.
 5. Open the downloaded `.apk` on your Android device and allow installation from your browser/file manager if prompted.
@@ -208,7 +208,7 @@ Lunar Music is an independent passion project built and maintained in my free ti
 
 ### Community Support
 
-* **Star the repositories:** Give the Android client, the [Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin), and the [Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Template) a ⭐ on GitHub to help other Jellyfin users discover them.
+* **Star the repositories:** Give the Android client, the [Lunar Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin), and the [Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Template) a ⭐ on GitHub to help other Jellyfin users discover them.
 * **Share feedback:** Bug reports and feature suggestions are welcome via GitHub Issues.
 
 **Made with ❤️ for the Jellyfin community**
