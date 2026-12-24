@@ -2,6 +2,7 @@ package com.creed.music
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.net.Uri
 import android.view.TextureView
 import android.view.ViewGroup
@@ -20,13 +21,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSpec
@@ -329,7 +334,8 @@ fun SingleAnimatedCover(
         mp4Url = AnimatedCoverManager.resolveMotionCoverUrl(imageUrl)
     }
 
-    Box(modifier = modifier) {
+    // Keep the video from painting outside the cover area
+    Box(modifier = modifier.clipToBounds()) {
         StaticOriginalImage(
             imageUrl = imageUrl,
             contentDescription = contentDescription,
@@ -357,9 +363,16 @@ fun SingleAnimatedCover(
                 }
             }
 
+            var videoSize by remember(exoPlayer) { mutableStateOf(exoPlayer.videoSize) }
+            var viewSize by remember { mutableStateOf(IntSize.Zero) }
+
             DisposableEffect(exoPlayer) {
                 var failed = false
                 val listener = object : Player.Listener {
+                    override fun onVideoSizeChanged(size: VideoSize) {
+                        videoSize = size
+                    }
+
                     override fun onRenderedFirstFrame() {
                         firstFrameRendered = true
                     }
@@ -390,17 +403,33 @@ fun SingleAnimatedCover(
                 },
                 update = { textureView ->
                     exoPlayer.setVideoTextureView(textureView)
+                    textureView.applyContentScale(videoSize, viewSize, contentScale)
                     if (firstFrameRendered && !textureView.isOpaque) {
                         textureView.isOpaque = true
                     }
                 },
                 modifier = Modifier
                     .fillMaxSize()
+                    .onSizeChanged { viewSize = it }
                     .alpha(videoAlpha)
             )
         }
     }
 }
+// A TextureView stretches video to its own shape, so scale it back to the video's proportions
+private fun TextureView.applyContentScale(video: VideoSize, view: IntSize, contentScale: ContentScale) {
+    if (video.width == 0 || video.height == 0 || view.width == 0 || view.height == 0) return
+    val videoAspect = video.width * video.pixelWidthHeightRatio / video.height
+    val viewAspect = view.width.toFloat() / view.height
+    val ratio = videoAspect / viewAspect
+    val fit = contentScale == ContentScale.Fit
+    val scaleX = if (fit) minOf(1f, ratio) else maxOf(1f, ratio)
+    val scaleY = if (fit) minOf(1f, 1f / ratio) else maxOf(1f, 1f / ratio)
+    setTransform(Matrix().apply {
+        setScale(scaleX, scaleY, view.width / 2f, view.height / 2f)
+    })
+}
+
 @Composable
 fun StaticOriginalImage(
     imageUrl: String?,
