@@ -1,5 +1,5 @@
 # Keep all classes in your app package (prevents Gson, Room, and Compose state crashes)
--keep class com.creed.music.** { *; }
+-keep class com.switchlanez08.lunarmusic.** { *; }
 
 # Keep Jellyfin SDK models and API interfaces
 -keep class org.jellyfin.sdk.** { *; }

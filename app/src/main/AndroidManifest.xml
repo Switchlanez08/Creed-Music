@@ -9,6 +9,9 @@
 
     <queries>
         <intent>
+            <action android:name="com.lunarmusic.ICON_PACK" />
+        </intent>
+        <intent>
             <action android:name="com.creedmusic.ICON_PACK" />
         </intent>
     </queries>

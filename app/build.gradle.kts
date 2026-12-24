@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.creed.music"
+    namespace = "com.switchlanez08.lunarmusic"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -13,7 +13,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.creed.music"
+        applicationId = "com.switchlanez08.lunarmusic"
         minSdk = 27
         targetSdk = 37
         versionCode = 6

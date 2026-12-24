@@ -1,8 +1,8 @@
-Creed Music is an open-source, native Android music and music video player for Jellyfin built with Jetpack Compose and Material 3.
+Lunar Music is an open-source, native Android music and music video player for Jellyfin built with Jetpack Compose and Material 3.
 
 Features:
 * Lossless and Hi-Res audio playback with gapless queues, crossfade, Sound Check, and a built-in AutoEq parametric equaliser
 * Synchronized word-by-word TTML and Enhanced LRC karaoke lyrics
 * Integrated music video playback with portrait and landscape support
 * Rule-based Smart Playlists, offline downloads, and custom APK icon packs
-* Multi-protocol casting to Creed Cast receivers, Jellyfin Remote clients, and UPnP/DLNA devices
+* Multi-protocol casting to Lunar Cast receivers, Jellyfin Remote clients, and UPnP/DLNA devices

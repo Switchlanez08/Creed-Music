@@ -1,7 +1,7 @@
-# Creed Music - Native Jellyfin Music Client
+# Lunar Music - Native Jellyfin Music Client
 
 <div align="center">
-    <img src="screenshots/logo/GithubBanner.png" alt="Creed Music Banner" width="100%">
+    <img src="screenshots/logo/GithubBanner.png" alt="Lunar Music Banner" width="100%">
 
 [![Latest Release](https://img.shields.io/github/v/release/Switchlanez08/Creed-Music?style=flat-square)](https://github.com/Switchlanez08/Creed-Music/releases)
 [![Issues](https://img.shields.io/github/issues/Switchlanez08/Creed-Music?style=flat-square)](https://github.com/Switchlanez08/Creed-Music/issues)
@@ -13,7 +13,7 @@
 
 ## Overview
 
-**Creed Music** is an open-source, native Android music and music-video client for **Jellyfin**. Built from the ground up with Jetpack Compose and Material 3, it brings modern streaming visuals to your self-hosted library—featuring **H.264 MP4 animated album covers**, **word-by-word TTML karaoke lyrics**, **integrated music video playback**, **TV/PC casting** (including **UPnP/DLNA** and **Jellyfin remote casting**), and **installable APK icon packs**, **rule-based smart playlists**, and a **dedicated landscape layout**.
+**Lunar Music** is an open-source, native Android music and music-video client for **Jellyfin**. Built from the ground up with Jetpack Compose and Material 3, it brings modern streaming visuals to your self-hosted library—featuring **H.264 MP4 animated album covers**, **word-by-word TTML karaoke lyrics**, **integrated music video playback**, **TV/PC casting** (including **UPnP/DLNA** and **Jellyfin remote casting**), and **installable APK icon packs**, **rule-based smart playlists**, and a **dedicated landscape layout**.
 
 Core library browsing, standard LRC lyrics, music videos, and offline downloads work out of the box with Jellyfin, while animated MP4 covers, TTML lyrics, Essential album tagging, and real-world popularity rankings are powered by the companion open-source **[Creed Music Server Plugin](https://github.com/Switchlanez08/Creed-Music-Server-Plugin)**.
 
@@ -142,7 +142,7 @@ Look back at your listening by month, year or all time.
 3. *(Optional)* Tag your playlists (`TPFY`, `SARS`, `MOOD`, `ARTIST: <Name>`) and radio streams (`RADIO`) in Jellyfin to populate the curated Home sections, Artist pages, and Radio tab (untagged playlists will appear in **Recommended Playlists**). You can also set where a playlist shows up directly in the app with the **Playlist Studio**.
 4. *(Optional)* Install a standalone **Icon Pack APK** or build your own using the **[Icon Pack Template](https://github.com/Switchlanez08/Creed-Music-Icon-Template)**.
 5. Open the downloaded `.apk` on your Android device and allow installation from your browser/file manager if prompted.
-6. Launch **Creed Music**, select your auto-discovered Jellyfin server (or enter your server URL), and sign in.
+6. Launch **Lunar Music**, select your auto-discovered Jellyfin server (or enter your server URL), and sign in.
 
 ### Build from Source
 
@@ -159,7 +159,7 @@ cd Creed-Music
 ## Privacy
 
 - **Zero tracking, ads, or analytics.**
-- **No external telemetry:** Creed Music communicates **only** with the Jellyfin server you connect to, plus any device you choose to cast to.
+- **No external telemetry:** Lunar Music communicates **only** with the Jellyfin server you connect to, plus any device you choose to cast to.
 - Your server address, credentials, cache, and downloaded music stay strictly on your own device.
 - The source code is completely open for full transparency.
 
@@ -194,7 +194,7 @@ If you spot a bug or have a feature idea, feel free to open an **[Issue](https:/
 
 ## Disclaimer
 
-**Creed Music does not support or condone piracy.** This application is a media player client designed solely for streaming music and videos from your own self-hosted Jellyfin server that you personally own or have legal rights to access. Creed Music includes no media content whatsoever.
+**Lunar Music does not support or condone piracy.** This application is a media player client designed solely for streaming music and videos from your own self-hosted Jellyfin server that you personally own or have legal rights to access. Lunar Music includes no media content whatsoever.
 
 ## License
 
@@ -204,7 +204,7 @@ This project is open-source under the **GPL-3.0 License**. See the [LICENSE](LIC
 
 ## Support the Project
 
-Creed Music is an independent passion project built and maintained in my free time. It is completely free and open-source with no paywalls or subscriptions. If it improves your daily listening experience, you can support future development:
+Lunar Music is an independent passion project built and maintained in my free time. It is completely free and open-source with no paywalls or subscriptions. If it improves your daily listening experience, you can support future development:
 
 ### Community Support
 
@@ -213,8 +213,8 @@ Creed Music is an independent passion project built and maintained in my free ti
 
 **Made with ❤️ for the Jellyfin community**
 
-*Creed Music is an independent project and is not affiliated with Jellyfin or Last.fm. Jellyfin is a trademark of the Jellyfin project.*
+*Lunar Music is an independent project and is not affiliated with Jellyfin or Last.fm. Jellyfin is a trademark of the Jellyfin project.*
 
 ---
 
-**[Back to Top](#creed-music---native-jellyfin-music-client)**
+**[Back to Top](#lunar-music---native-jellyfin-music-client)**
