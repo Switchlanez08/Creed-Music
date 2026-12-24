@@ -1658,7 +1658,7 @@ object JellyfinManager {
         ) {
             val baseUrl = currentApi.baseUrl?.trimEnd('/') ?: return@getOrFetch null
             val token = currentApi.accessToken ?: return@getOrFetch null
-            val url = "$baseUrl/CreedMusic/Wrapped/$currentUserId?period=$period&year=$year&month=$month&limit=99"
+            val url = "$baseUrl/LunarMusic/Wrapped/$currentUserId?period=$period&year=$year&month=$month&limit=99"
 
             runCatching {
                 val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
@@ -1833,7 +1833,7 @@ object JellyfinManager {
         ) {
             val baseUrl = currentApi.baseUrl?.trimEnd('/') ?: return@getOrFetch null
             val token = currentApi.accessToken ?: return@getOrFetch null
-            val url = "$baseUrl/CreedMusic/Wrapped/$currentUserId/Album/$dashlessAlbumId?period=$period&year=$year&month=$month"
+            val url = "$baseUrl/LunarMusic/Wrapped/$currentUserId/Album/$dashlessAlbumId?period=$period&year=$year&month=$month"
 
             runCatching {
                 val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
