@@ -31,6 +31,18 @@ Core library browsing, standard LRC lyrics, music videos, and offline downloads 
 
 ---
 
+## Join the Google Play Closed Test
+
+Help **Lunar Music** reach Google Play by opting in for **14 consecutive days** (aiming for 12+ active testers):
+
+1. **Send your Play Store Gmail address:** Email [`tabanacasanova@gmail.com`](mailto:tabanacasanova@gmail.com) so I can add you to the tester list.
+2. **Opt in on Google Play:** Once I confirm you're added, open the opt-in link I send back and tap **Download it on Google Play**.
+3. **Keep it installed for 14 days:** Open it occasionally and stream a track or test Android Auto.
+
+Spot a bug during testing? Open an **[Issue](https://github.com/Switchlanez08/Lunar-Music/issues)** with your Android version and Jellyfin server version.
+
+---
+
 ## Previews
 
 ### Now Playing, Karaoke Lyrics & Video 🔌
